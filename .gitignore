@@ -1,0 +1,9 @@
+.env
+.claude/
+skills-lock.json
+__pycache__/
+.venv/
+checkpoints.sqlite
+checkpoints.sqlite-shm
+checkpoints.sqlite-wal
+desktop.ini

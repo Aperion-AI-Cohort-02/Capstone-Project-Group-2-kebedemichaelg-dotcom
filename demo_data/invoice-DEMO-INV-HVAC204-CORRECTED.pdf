@@ -1,0 +1,76 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<<
+/Producer (pypdf)
+>>
+endobj
+2 0 obj
+<<
+/Type /Pages
+/Count 1
+/Kids [ 4 0 R ]
+>>
+endobj
+3 0 obj
+<<
+/Type /Catalog
+/Pages 2 0 R
+>>
+endobj
+4 0 obj
+<<
+/Type /Page
+/MediaBox [ 0 0 612 792 ]
+/Resources <<
+/Font <<
+/F1 5 0 R
+>>
+>>
+/Contents 6 0 R
+/Parent 2 0 R
+>>
+endobj
+5 0 obj
+<<
+/Type /Font
+/Subtype /Type1
+/BaseFont /Helvetica
+>>
+endobj
+6 0 obj
+<<
+/Length 828
+>>
+stream
+0.09 0.18 0.29 rg 0 670 612 122 re f
+BT /F1 11 Tf 1 1 1 rg 48 747 Td (GROUP 2  |  FACILITIES ASSISTANT) Tj ET
+BT /F1 23 Tf 1 1 1 rg 48 707 Td (HVAC 204 Invoice) Tj ET
+BT /F1 10 Tf 0.10 0.18 0.25 rg 48 635 Td (Work order ID: WO-GEMINI-DEMO-HVAC204) Tj ET
+BT /F1 10 Tf 0.10 0.18 0.25 rg 48 610 Td (Vendor ID: DEMO-MECHANICAL) Tj ET
+BT /F1 10 Tf 0.10 0.18 0.25 rg 48 585 Td (Currency: USD) Tj ET
+BT /F1 10 Tf 0.10 0.18 0.25 rg 48 560 Td (Contract ID: DEMO-HVAC-2026) Tj ET
+BT /F1 10 Tf 0.10 0.18 0.25 rg 48 535 Td (Invoice ID: DEMO-INV-HVAC204-CORRECTED) Tj ET
+BT /F1 10 Tf 0.10 0.18 0.25 rg 48 510 Td (Linked quote ID: DEMO-QUOTE-HVAC204) Tj ET
+BT /F1 10 Tf 0.10 0.18 0.25 rg 48 485 Td (Invoice total: 600.00) Tj ET
+BT /F1 10 Tf 0.35 0.42 0.46 rg 48 50 Td (FICTIONAL TRAINING RECORD  |  NOT AN EXECUTED AGREEMENT  |  PAGE 1) Tj ET
+endstream
+endobj
+xref
+0 7
+0000000000 65535 f 
+0000000015 00000 n 
+0000000054 00000 n 
+0000000113 00000 n 
+0000000162 00000 n 
+0000000290 00000 n 
+0000000360 00000 n 
+trailer
+<<
+/Size 7
+/Root 3 0 R
+/Info 1 0 R
+>>
+startxref
+1239
+%%EOF

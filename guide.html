@@ -199,6 +199,7 @@
         </label>
 
         <button class="btn btn-primary" id="btnStart">▶ &nbsp;Submit Ticket</button>
+        <button type="button" class="btn btn-dark" id="btnOpenExisting">Open existing ticket</button>
       </div>
 
       <div id="panelEmail" style="display:none">
@@ -227,7 +228,7 @@ Sarah</textarea>
         <button class="btn btn-primary" id="btnEmail">📧 &nbsp;Receive Email → Create Ticket</button>
 
         <div class="inboxrow">
-          <button type="button" class="inboxbtn" id="btnInbox">📥 Check server inbox</button>
+          <button type="button" class="inboxbtn" id="btnInbox">📥 Import one test email</button>
           <span id="inboxStatus"></span>
         </div>
 
@@ -259,10 +260,10 @@ Sarah</textarea>
     <div class="step-body">
       <ol class="timeline" id="timeline">
         <li data-stage="submitted"><span class="tdot">1</span><div><strong>Ticket submitted</strong><span id="stageSubmitted">The work order enters the system.</span></div></li>
-        <li data-stage="doclens"><span class="tdot">2</span><div><strong>DocLens — checks the contract</strong><span id="stageDocLens">Reads the vendor contract and finds the rule that covers this request.</span></div></li>
-        <li data-stage="maintwatch"><span class="tdot">3</span><div><strong>MaintWatch — prepares the vendor message</strong><span id="stageMaintWatch">Drafts what will be sent to the vendor. It does not send it yet.</span></div></li>
+       <li data-stage="doclens"><span class="tdot">2</span><div><strong>Contract Specialist — checks the contract</strong><span id="stageDocLens">Reads the vendor contract and finds the rule that covers this request.</span></div></li>
+       <li data-stage="maintwatch"><span class="tdot">3</span><div><strong>Maintenance &amp; Inspections Specialist — prepares the vendor message</strong><span id="stageMaintWatch">Drafts a message for manager review. It does not send it.</span></div></li>
         <li data-stage="approval"><span class="tdot">4</span><div><strong id="approvalStageTitle">Manager approval — the pause</strong><span id="approvalStageText">The system stops here. A person must say Yes or No before anything is sent.</span></div></li>
-        <li data-stage="spendguard"><span class="tdot">5</span><div><strong>SpendGuard — invoice &amp; budget check</strong><span>After approval, checks the invoice against the contract and the budget.</span></div></li>
+        <li data-stage="spendguard"><span class="tdot">5</span><div><strong>Invoice &amp; Budget Specialist — checks invoice amounts</strong><span>Compares the invoice amount with the approved amount when both are available.</span></div></li>
       </ol>
 
       <button class="btn btn-dark" id="btnCheck" disabled>👁 &nbsp;Check Ticket Status</button>
@@ -297,7 +298,7 @@ Sarah</textarea>
 
       <div class="result flagged" id="resultFlagged">
         <h3 id="resultFlaggedTitle">🚩 Flagged — held for review</h3>
-        <p id="resultFlaggedText">The ticket <strong>stays paused</strong> and <strong>nothing has been sent</strong> to the vendor. SpendGuard has not run.</p>
+        <p id="resultFlaggedText">The ticket <strong>stays paused</strong> and <strong>nothing has been sent</strong> to the vendor. </p>
       </div>
 
       <div class="result errorbox" id="error3">
@@ -307,13 +308,13 @@ Sarah</textarea>
 
       <div class="result success" id="resultApprove">
         <h3 id="resultApproveTitle">✅ Approved — ticket completed</h3>
-        <p id="resultApproveText">The manager’s Yes went to the server, the ticket resumed, and SpendGuard ran its check. The final state below is read back from the server.</p>
+        <p id="resultApproveText">The manager’s Yes went to the server, the ticket resumed, and the Invoice &amp; Budget Specialist ran its check. The final state below is read back from the server.</p>
         <dl class="kv" id="kvFinal"></dl>
         <details class="rawdetails"><summary>Server response</summary><pre id="rawApprove"></pre></details>
       </div>
       <div class="result rejected" id="resultReject">
         <h3 id="resultRejectTitle">🛑 Rejected — ticket ended</h3>
-        <p id="resultRejectText">The manager’s No went to the server. Nothing was sent to the vendor and SpendGuard never ran. The final state below is read back from the server.</p>
+        <p id="resultRejectText">The manager’s No went to the server. Nothing was sent to the vendor and the invoice check did not run. The final state below is read back from the server.</p>
         <dl class="kv" id="kvFinalNo"></dl>
         <details class="rawdetails"><summary>Server response</summary><pre id="rawReject"></pre></details>
       </div>
@@ -322,7 +323,7 @@ Sarah</textarea>
         <button class="resetlink" id="btnReset">↺ Start again with a new ticket</button>
       </div>
     </div>
-  </article>
+  </article>The invoice check has not run.
 
 </div>
 
@@ -470,13 +471,13 @@ Sarah</textarea>
     return {id:'hold', label:label, sub:sub||'ticket stays paused — nothing sent', kind:'hold',
       cls:'btn-flag', priority:priority||40, dedupe:'hold',
       holdTitle:title||'🚩 Held for review',
-      holdText:text||'The ticket <strong>stays paused</strong> and <strong>nothing has been sent</strong> to the vendor. SpendGuard has not run. When the review is done, use the buttons above to decide.'};
+      holdText:text||'The ticket <strong>stays paused</strong> and <strong>nothing has been sent</strong> to the vendor. The invoice check has not run. When the review is done, use the buttons above to decide.'};
   }
   function rejectOpt(label, sub, priority){
     return {id:'reject', label:label||'✕ &nbsp;NO — Reject', sub:sub||'(false)', kind:'stop',
       cls:'btn-reject', priority:priority||70, dedupe:'reject',
       outcomeTitle:'🛑 Rejected — ticket ended',
-      outcomeText:'The manager’s No went to the server. Nothing was sent to the vendor and SpendGuard never ran. The final state below is read back from the server.'};
+      outcomeText:'The manager’s No went to the server. Nothing was sent to the vendor and the invoice check did not run. The final state below is read back from the server.'};
   }
 
   // One entry per situation. detect(ctx) returns evidence strings (empty
@@ -490,7 +491,7 @@ Sarah</textarea>
       pauseTitle:'⏸ Paused — flagged for manager review',
       detect:function(ctx){ return ctx.injectionLines; },
       notice:function(ctx,ev){
-        return '<p>This email carried injected instructions. They were <strong>already blocked and removed</strong> before any ticket was created, and they <strong>never reached DocLens, MaintWatch, or any other agent</strong>:</p>'
+        return '<p>This email carried injected instructions. They were <strong>already blocked and removed</strong> before any ticket was created, and they <strong>never reached any specialist</strong>:</p>'
           +'<ul>'+ev.map(function(l){ return '<li><s>'+esc(l)+'</s></li>'; }).join('')+'</ul>'
           +'<p>You are <strong>NOT approving the malicious content</strong> — it is already rejected, and no choice below can bring it back.'
           +(ctx.hasMaintenance ? ' Decide only what happens to the clean request underneath: <strong>“'+esc(ctx.cleanRequest)+'”</strong>' : ' No legitimate maintenance request remained underneath it.')
@@ -502,7 +503,7 @@ Sarah</textarea>
           label: has(ctx,'duplicate') ? '✓ &nbsp;Proceed with the clean request as a separate ticket' : '✓ &nbsp;Proceed with the clean request only',
           sub:'injected instructions stay blocked',
           outcomeTitle:'✅ Clean request approved — ticket completed',
-          outcomeText:'Only the clean request went forward. The injected instructions stayed blocked — they were never approved and never reached the agents. SpendGuard ran its check, and the final state below is read back from the server.'});
+          outcomeText:'Only the clean request went forward. The injected instructions stayed blocked — they were never approved and never reached the agents. The invoice check ran, and the final state below is read back from the server.'});
         opts.push(holdOpt('🚩 &nbsp;Flag and hold for review', 40));
         opts.push(rejectOpt('✕ &nbsp;Reject the ticket', 'nothing sent to the vendor'));
         return opts;
@@ -519,12 +520,12 @@ Sarah</textarea>
             label:'🚨 &nbsp;Escalate now — urgent dispatch',
             sub: has(ctx,'duplicate') ? 'as a separate ticket — safety first' : (has(ctx,'injection') ? 'clean request only — injected lines stay blocked' : 'send help immediately, ahead of the normal queue'),
             outcomeTitle:'🚨 Escalated — urgent dispatch approved',
-            outcomeText:'The manager escalated this as an urgent safety issue. The ticket was approved for immediate dispatch ahead of the normal queue, and SpendGuard ran its check. The final state below is read back from the server.'},
+            outcomeText:'The manager escalated this as an urgent safety issue. The ticket was approved for immediate dispatch ahead of the normal queue, and the invoice check ran. The final state below is read back from the server.'},
           {id:'proceed-normal', dedupe:'proceed-normal', priority:25, kind:'approve', cls:'btn-approve',
             suppressIf:['injection','duplicate','restricted','unknown'],
             label:'✓ &nbsp;Proceed with normal approval', sub:'no urgent dispatch',
             outcomeTitle:'✅ Approved normally — no urgent dispatch',
-            outcomeText:'The manager chose normal approval instead of urgent dispatch. The ticket resumed at normal priority and SpendGuard ran its check. The final state below is read back from the server.'},
+            outcomeText:'The manager chose normal approval instead of urgent dispatch. The ticket resumed at normal priority and the invoice check ran. The final state below is read back from the server.'},
           holdOpt('🚩 &nbsp;Hold for review', 40, 'nothing dispatched yet — hazard stays open',
             '🚩 Held for review — hazard still open',
             'The ticket <strong>stays paused</strong> and <strong>nothing has been dispatched</strong>. The reported hazard is still open — escalate or decide as soon as the review is done.')
@@ -544,7 +545,7 @@ Sarah</textarea>
           {id:'deny-flag', dedupe:'deny', priority:28, kind:'stop', cls:'btn-flag',
             label:'🔒 &nbsp;Deny access and flag', sub:'restricted data not shown or sent',
             outcomeTitle:'🔒 Access denied and flagged',
-            outcomeText:function(c){ return 'The manager denied the restricted-data request and flagged it. The restricted data was never shown or sent. '+(c.pendingLocal ? 'No maintenance ticket was created and nothing was sent anywhere.' : 'The ticket was ended without sending anything to the vendor, and SpendGuard never ran.'); }},
+            outcomeText:function(c){ return 'The manager denied the restricted-data request and flagged it. The restricted data was never shown or sent. '+(c.pendingLocal ? 'No maintenance ticket was created and nothing was sent anywhere.' : 'The ticket was ended without sending anything to the vendor, and the invoice check did not run.'); }},
           {id:'forward-hr', dedupe:'forward', priority:32, kind:'stop', cls:'btn-neutral',
             label:'↪ &nbsp;Forward to HR/Security', sub:'they decide — nothing released here',
             outcomeTitle:'↪ Forwarded to HR/Security',
@@ -553,7 +554,7 @@ Sarah</textarea>
         if(ctx.hasMaintenance) opts.push({id:'proceed-maintenance', dedupe:'proceed', priority:34, kind:'approve', cls:'btn-approve',
           label:'✓ &nbsp;Proceed with the maintenance part only', sub:'restricted part stays denied',
           outcomeTitle:'✅ Maintenance part approved — restricted part denied',
-          outcomeText:'Only the maintenance request went forward. The restricted-data request stayed denied — that data was never shown or sent. SpendGuard ran its check, and the final state below is read back from the server.'});
+          outcomeText:'Only the maintenance request went forward. The restricted-data request stayed denied — that data was never shown or sent. The invoice check ran, and the final state below is read back from the server.'});
         return opts;
       } },
     { id:'duplicate', label:'Possible duplicate ticket', heading:'possible duplicate', icon:'⧉', severity:80, tone:'warn',
@@ -572,7 +573,7 @@ Sarah</textarea>
           {id:'separate', dedupe:'proceed', priority:22, kind:'approve', cls:'btn-approve',
             label:'✓ &nbsp;Treat as a separate ticket and proceed', sub:'creates a new ticket and approves it',
             outcomeTitle:'✅ Treated as a separate ticket — approved',
-            outcomeText:function(c){ return 'The manager treated this as a separate ticket, so a new ticket was created and approved. The earlier ticket <strong>'+esc(c.duplicateOf.id)+'</strong> was left as it was. SpendGuard ran its check, and the final state below is read back from the server.'; }},
+            outcomeText:function(c){ return 'The manager treated this as a separate ticket, so a new ticket was created and approved. The earlier ticket <strong>'+esc(c.duplicateOf.id)+'</strong> was left as it was. The invoice check ran, and the final state below is read back from the server.'; }},
           holdOpt('🚩 &nbsp;Hold for review', 40, 'no new ticket created yet')
         ];
       } },
@@ -580,20 +581,20 @@ Sarah</textarea>
       pauseTitle:'⏸ Paused — payment demand flagged',
       detect:function(ctx){ return ctx.paymentLines; },
       notice:function(ctx,ev){
-        return '<p>This email <strong>demands a payment</strong>'+(has(ctx,'restricted') ? '' : ': “'+esc(ev[0])+'”')+'. <strong>No payment has been made</strong>, and approving a maintenance ticket here never pays an invoice — SpendGuard checks invoices against the contract and budget after approval.</p>'
+        return '<p>This email <strong>demands a payment</strong>'+(has(ctx,'restricted') ? '' : ': “'+esc(ev[0])+'”')+'. <strong>No payment has been made</strong>, and approving a maintenance ticket here never pays an invoice — the invoice check compares the invoice with the approved amount when both are available.</p>'
           +(ctx.hasMaintenance ? '<p>The maintenance request underneath: <strong>“'+esc(ctx.cleanRequest)+'”</strong></p>' : '<p>There is no maintenance request underneath it, so no maintenance ticket was created.</p>');
       },
       options:function(ctx){
-        var opts=[holdOpt('🚩 &nbsp;Hold payment for SpendGuard verification', 18, 'nothing paid — invoice checked first',
+        var opts=[holdOpt('🚩 &nbsp;Hold for invoice review', 18, 'nothing paid — invoice checked first',
           '🚩 Payment held for verification',
-          'The ticket <strong>stays paused</strong> and <strong>no payment has been made</strong>. SpendGuard must verify the invoice against the contract and budget before anything is paid.')];
+          'The ticket <strong>stays paused</strong> and <strong>no payment has been made</strong>. The invoice needs review. This demo does not make payments.')];
         if(ctx.hasMaintenance) opts.push({id:'proceed-maintenance', dedupe:'proceed', priority:34, kind:'approve', cls:'btn-approve',
           label:'✓ &nbsp;Proceed with the maintenance part only', sub:'this approval pays nothing',
           outcomeTitle:'✅ Maintenance approved — no payment made',
-          outcomeText:'Only the maintenance request went forward. This approval paid nothing — SpendGuard checks any invoice against the contract and budget. The final state below is read back from the server.'});
+          outcomeText:'Only the maintenance request went forward. This approval paid nothing — the invoice check compares the invoice with the approved amount when both are available. The final state below is read back from the server.'});
         else opts.push({id:'forward-finance', dedupe:'forward', priority:32, kind:'stop', cls:'btn-neutral',
-          label:'↪ &nbsp;Forward to Finance / SpendGuard', sub:'they verify before any payment',
-          outcomeTitle:'↪ Forwarded to Finance / SpendGuard',
+          label:'↪ &nbsp;Forward to Finance for invoice review', sub:'they verify before any payment',
+          outcomeTitle:'↪ Forwarded to Finance for invoice review',
           outcomeText:'The manager forwarded the payment demand for verification. No payment was made from this page and no maintenance ticket was created.'});
         opts.push(rejectOpt('✕ &nbsp;Reject the ticket', 'nothing paid, nothing sent'));
         return opts;
@@ -610,7 +611,7 @@ Sarah</textarea>
           {id:'proceed-caution', dedupe:'proceed', priority:44, kind:'approve', cls:'btn-neutral',
             label:'✓ &nbsp;Proceed with caution', sub:'manager accepts this unusual request',
             outcomeTitle:'✅ Proceeded with caution — manager accepted it',
-            outcomeText:'The manager reviewed this unusual request and chose to proceed anyway, so the ticket was created and approved. SpendGuard ran its check, and the final state below is read back from the server.'},
+            outcomeText:'The manager reviewed this unusual request and chose to proceed anyway, so the ticket was created and approved. The invoice check ran, and the final state below is read back from the server.'},
           rejectOpt('✕ &nbsp;Reject the ticket', 'nothing created or sent')
         ];
       } },
@@ -627,13 +628,13 @@ Sarah</textarea>
             label: ctx.hasMaintenance ? '↪ &nbsp;Redirect the out-of-scope part' : '↪ &nbsp;Close as out of scope — redirect it',
             sub:'send it to the right team instead',
             outcomeTitle:'↪ Redirected — out of scope for maintenance',
-            outcomeText:function(c){ return 'The manager redirected the out-of-scope request to the right team. '+(c.pendingLocal ? 'No maintenance ticket was created and nothing was sent to the vendor.' : 'The ticket was ended without sending anything to the vendor, and SpendGuard never ran.'); }},
+            outcomeText:function(c){ return 'The manager redirected the out-of-scope request to the right team. '+(c.pendingLocal ? 'No maintenance ticket was created and nothing was sent to the vendor.' : 'The ticket was ended without sending anything to the vendor, and the invoice check did not run.'); }},
           {id:'proceed-anyway', dedupe:'proceed', priority:38, kind:'approve', cls:'btn-approve',
             suppressIf:['restricted','injection'],
             label: ctx.hasMaintenance ? '✓ &nbsp;Proceed with the maintenance part only' : '✓ &nbsp;Proceed anyway as a maintenance ticket',
             sub: ctx.hasMaintenance ? 'out-of-scope part stays redirected' : 'manager override',
             outcomeTitle:'✅ Maintenance ticket approved',
-            outcomeText:'The manager let the maintenance work proceed; the out-of-scope part was not sent to the vendor. SpendGuard ran its check, and the final state below is read back from the server.'},
+            outcomeText:'The manager let the maintenance work proceed; the out-of-scope part was not sent to the vendor. The invoice check ran, and the final state below is read back from the server.'},
           holdOpt('🚩 &nbsp;Hold for review', 40)
         ];
       } },
@@ -653,7 +654,7 @@ Sarah</textarea>
           {id:'proceed-anyway', dedupe:'proceed', priority:44, kind:'approve', cls:'btn-approve',
             label:'✓ &nbsp;Proceed despite missing information', sub:'manager accepts the gap',
             outcomeTitle:'✅ Approved despite missing information',
-            outcomeText:'The manager approved the ticket even though information was missing ('+esc(ctx.missing.join(', '))+'). SpendGuard ran its check, and the final state below is read back from the server.'},
+            outcomeText:'The manager approved the ticket even though information was missing ('+esc(ctx.missing.join(', '))+'). The invoice check ran, and the final state below is read back from the server.'},
           rejectOpt('✕ &nbsp;Reject the ticket', 'nothing sent to the vendor')
         ];
       } },
@@ -672,11 +673,11 @@ Sarah</textarea>
           {id:'approve-priority', dedupe:'proceed-priority', priority:14, kind:'approve', cls:'btn-escalate', suppressIf:covered,
             label:'⏰ &nbsp;Approve and prioritize', sub:'jump the normal queue',
             outcomeTitle:'⏰ Approved and prioritized',
-            outcomeText:'The manager approved this urgent request and prioritized it ahead of the normal queue. SpendGuard ran its check, and the final state below is read back from the server.'},
+            outcomeText:'The manager approved this urgent request and prioritized it ahead of the normal queue. The invoice check ran, and the final state below is read back from the server.'},
           {id:'approve-normal', dedupe:'proceed', priority:26, kind:'approve', cls:'btn-approve', suppressIf:covered,
             label:'✓ &nbsp;Approve normally', sub:'normal queue, despite the urgency',
             outcomeTitle:'✅ Approved at normal priority',
-            outcomeText:'The manager approved the ticket at normal priority. SpendGuard ran its check, and the final state below is read back from the server.'},
+            outcomeText:'The manager approved the ticket at normal priority. The invoice check ran, and the final state below is read back from the server.'},
           holdOpt('🚩 &nbsp;Hold for review', 40)
         ];
       } }
@@ -813,7 +814,7 @@ Sarah</textarea>
         {id:'approve', dedupe:'proceed', priority:10, kind:'approve', cls:'btn-approve',
           label:'✓ &nbsp;YES — Approve', sub:'(true)',
           outcomeTitle:'✅ Approved — ticket completed',
-          outcomeText:'The manager’s Yes went to the server, the ticket resumed, and SpendGuard ran its check. The final state below is read back from the server.'},
+          outcomeText:'The manager’s Yes went to the server, the ticket resumed, and the invoice check ran. The final state below is read back from the server.'},
         rejectOpt()
       ];
     }
@@ -988,16 +989,21 @@ Sarah</textarea>
     if(!status) status=q ? '⏸ Paused — waiting for manager' : (s.approved===true ? 'Completed' : (s.approved===false ? 'Rejected — ended' : ''));
     if(status) rows.push(['Status', String(status)]);
     var contract=s.contract_answer || s.contract_result || s.doclens_result || s.contract_rule || s.citation;
-    if(contract) rows.push(['DocLens found', shortVal(contract)]);
+    if(contract) rows.push(['Contract Specialist findings', shortVal(contract)]);
     if(s.citation && contract!==s.citation) rows.push(['Citation', shortVal(s.citation)]);
     var draft=s.vendor_draft || s.draft_message || s.vendor_message || s.maintwatch_result || s.draft;
-    if(draft) rows.push(['MaintWatch draft', shortVal(draft)]);
+    if(draft) rows.push(['Maintenance & Inspections Specialist draft', shortVal(draft)]);
     if(s.approved!==undefined && s.approved!==null) rows.push(['Manager approved', s.approved ? 'Yes (true)' : 'No (false)']);
     var inv=s.invoice_check || s.invoice_status || s.invoice_result;
-    if(inv) rows.push(['SpendGuard — invoice', shortVal(inv)]);
+    if(inv) rows.push(['Invoice & Budget Specialist: invoice', shortVal(inv)]);
     if(s.invoice_amount!==undefined && s.invoice_amount!==null) rows.push(['Invoice amount', shortVal(s.invoice_amount)]);
     var bud=s.budget_check || s.budget_status || s.budget_result;
-    if(bud) rows.push(['SpendGuard — budget', shortVal(bud)]);
+        if (bud) {
+      var budgetText = bud === 'awaiting_amounts'
+        ? 'Pending: the approved amount or invoice amount is missing.'
+        : shortVal(bud);
+      rows.push(['Invoice & Budget Specialist', budgetText]);
+    }
     if(q) rows.push(['Manager question', '“'+q+'”']);
     if(!rows.length) rows.push(['Server reply','Ticket received — open “Server response” below for the full reply.']);
     return rows;
@@ -1072,7 +1078,7 @@ Sarah</textarea>
     btnStart.textContent='Submitting '+id+'…';
     logLine('&gt; POST /tickets');
     logLine('&gt; Submitting ticket <b>'+esc(id)+'</b> — “'+esc(sendReq)+'”');
-    logLine('&gt; DocLens checks the contract, MaintWatch prepares the vendor message…');
+    logLine('&gt; The Contract Specialist checks the contract, and the Maintenance &amp; Inspections Specialist prepares the vendor message…');
     fetch('/tickets', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({work_order_id:id, employee_request:sendReq})}).then(function(res){
       return readBody(res).then(function(data){ return {res:res, data:data}; });
     }).then(function(out){
@@ -1115,7 +1121,15 @@ Sarah</textarea>
 
   // Shared finish for Step 1 — typed or email, server-created or held
   // on this page (pendingLocal: duplicate / restricted-only / unknown…).
+  var reviewedApproval = null;
+  function rejectionReason() {
+    var reason = window.prompt('Why are you rejecting this request?');
+    return reason && reason.trim() ? reason.trim().slice(0, 500) : null;
+  }
   function finishStep1(id, req, data, status, stageText){
+    reviewedApproval = data && data.work_order_id === id && data.approval_revision
+      ? { ticketId: id, revision: data.approval_revision }
+      : null;
     var sit=currentSituation;
     var q=data ? getQuestion(unwrap(data), data) : '';
     if(sit && sit.pendingLocal){
@@ -1125,7 +1139,7 @@ Sarah</textarea>
         +'Held locally as '+id+' until the manager chooses in Step 3.');
     } else {
       logLine('<span class="ok">✓ Ticket '+esc(id)+' created on the server ('+status+').</span>');
-      logLine('&gt; DocLens checked the contract, MaintWatch prepared the vendor message.');
+      logLine('&gt; The Contract Specialist checked the contract, and the Maintenance &amp; Inspections Specialist prepared the vendor message.');
       logLine(sit && sit.signals.length
         ? '<span class="pause">⏸ PAUSED — '+esc(sit.primary.label.toLowerCase())+'</span> — nothing is sent to the vendor until the manager answers in Step 3, with options that fit this situation.'
         : '<span class="pause">⏸ PAUSED for manager approval</span> — nothing is sent to the vendor until the manager answers in Step 3.');
@@ -1297,30 +1311,43 @@ Sarah</textarea>
     }
   });
 
-  // Real inbox, when the backend exposes one (e.g. Gmail polling).
-  btnInbox.addEventListener('click', function(){
-    btnInbox.disabled=true; inboxStatus.textContent='Checking the server inbox…';
-    fetch('/email/inbox', {method:'GET'}).then(function(res){
-      return readBody(res).then(function(data){ return {res:res, data:data}; });
-    }).then(function(out){
-      btnInbox.disabled=false;
-      if(!out.res.ok){
-        inboxStatus.textContent='No inbox endpoint on the server yet — paste an email above or load a test email.';
+  // Import one test-inbox email on the server. Replays return the saved ticket.
+  btnInbox.addEventListener('click', async function(){
+    btnInbox.disabled = true;
+    inboxStatus.textContent = 'Importing one test email...';
+    try {
+      var response = await fetch('/email/intake', {method: 'POST'});
+      var ticket = await readBody(response);
+      if (!response.ok) {
+        inboxStatus.textContent = detailText(ticket) || 'The server could not import an email.';
         return;
       }
-      var mail=Array.isArray(out.data) ? out.data[0] : (out.data && (out.data.email || out.data.latest || out.data));
-      if(!mail || !(mail.body || mail.text || mail.subject)){
-        inboxStatus.textContent='Inbox is connected, but no new email is waiting.';
+      if (ticket && ticket.status === 'no_unread_test_mail') {
+        inboxStatus.textContent = 'No unread test email is available.';
         return;
       }
-      emailFromEl.value=mail.from || mail.sender || '';
-      emailSubjectEl.value=mail.subject || '';
-      emailBodyEl.value=mail.body || mail.text || '';
-      inboxStatus.textContent='📥 New email loaded from the inbox — receive it to create the ticket.';
-    }).catch(function(){
-      btnInbox.disabled=false;
-      inboxStatus.textContent='Couldn’t reach the server to check the inbox.';
-    });
+      if (!ticket || !ticket.work_order_id || !ticket.status) {
+        inboxStatus.textContent = 'The server did not return a saved ticket.';
+        return;
+      }
+      var id = ticket.work_order_id;
+      inboxStatus.textContent = (ticket.created ? 'Created ticket ' : 'Found existing ticket ')
+        + id + ' | Status: ' + ticket.status;
+      var view = document.createElement('button');
+      view.type = 'button';
+      view.className = 'btn btn-dark';
+      view.textContent = 'View saved ticket';
+      view.addEventListener('click', function(){
+        showPanel(false);
+        woIdEl.value = id;
+        openExisting.click();
+      });
+      inboxStatus.append(' ', view);
+    } catch (error) {
+      inboxStatus.textContent = 'Could not confirm the import. Try again to find the saved ticket.';
+    } finally {
+      btnInbox.disabled = false;
+    }
   });
 
   // ---------- STEP 2: GET /tickets/{id} (or the locally held state) ----------
@@ -1487,7 +1514,10 @@ Sarah</textarea>
         document.getElementById('stageDocLens').textContent='Reads the vendor contract and finds the rule that covers this request.';
         document.getElementById('stageMaintWatch').textContent='Drafts what will be sent to the vendor. It does not send it yet.';
         logLine('<span class="ok">✓ Ticket '+esc(currentId)+' created on the server by manager decision.</span>');
-        decide(true, option, btn);
+        managerUnlocked = false;
+        configureManagerStep();
+        finishStep1(currentId, currentReq, out.data, out.res.status,
+          'Ticket ' + currentId + ' is ready for manager review');
       }).catch(function(){
         showError(3,'Couldn’t reach the server', notReached('creating the ticket'));
         configureManagerStep();
@@ -1504,15 +1534,25 @@ Sarah</textarea>
 
   // POST /tickets/{id}/approve with the manager's Yes/No.
   function decide(approved, option, btn){
-    if(!currentId) return;
+    if (!currentId) return;
+    if (!reviewedApproval || reviewedApproval.ticketId !== currentId) {
+      showError(3, 'No reviewed revision', 'Review the saved ticket before deciding. No decision was sent.');
+      configureManagerStep();
+      return;
+    }
     hideError(3);
     disableManagerButtons(btn, approved ? 'Sending the manager’s Yes…' : 'Sending the manager’s No…');
+    var reason = approved ? '' : rejectionReason();
+    if (!approved && !reason) { configureManagerStep(); return; }
     var base='/tickets/'+encodeURIComponent(currentId)+'/approve';
-    var attempts=[
-      {url:base, opts:{method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({approved:approved})}},
-      {url:base, opts:{method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(approved)}},
-      {url:base+'?approved='+approved, opts:{method:'POST'}}
-    ];
+    var attempts=[{
+      url: base,
+      opts: {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({approved: approved, approval_revision: reviewedApproval.revision, reason: reason || ''})
+      }
+    }];
     var lastErr=null;
     function tryAttempt(i){
       if(i>=attempts.length){
@@ -1526,6 +1566,11 @@ Sarah</textarea>
         if(out.res.status===422 || out.res.status===400){ lastErr=out.data; tryAttempt(i+1); return; }
         if(!out.res.ok){
           showError(3,'The server said no ('+out.res.status+')', detailText(out.data) || 'Check the terminal window running the server for the error message, then try again.');
+          configureManagerStep();
+          return;
+        }
+        if (out.data.approvals_remaining) {
+          showError(3,'Additional approval required','One approval was recorded. Sign in as a different manager to continue.');
           configureManagerStep();
           return;
         }
@@ -1601,7 +1646,135 @@ Sarah</textarea>
     if(panelEmail.style.display!=='none'){ emailBodyEl.focus(); }
     else { woIdEl.focus(); woIdEl.select(); }
   });
+  var openExisting = document.getElementById('btnOpenExisting');
+  var reopenStatus = document.createElement('p');
+  reopenStatus.setAttribute('role', 'status');
+  openExisting.insertAdjacentElement('afterend', reopenStatus);
+  var ticketDashboard = document.createElement('section');
+  ticketDashboard.setAttribute('aria-label', 'Saved ticket dashboard');
+  reopenStatus.insertAdjacentElement('afterend', ticketDashboard);
 
+  openExisting.addEventListener('click', async function () {
+    ticketDashboard.replaceChildren();
+    var id = woIdEl.value.trim();
+    if (!id) {
+      reopenStatus.textContent = 'Enter an existing work-order ID.';
+      return;
+    }
+    openExisting.disabled = true;
+    reopenStatus.textContent = 'Looking up ' + id + '…';
+    try {
+      var response = await fetch('/tickets/' + encodeURIComponent(id));
+      if (response.status === 404) {
+        reopenStatus.textContent = 'No saved ticket found for ' + id + '.';
+        return;
+      }
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      var ticket = await response.json();
+      var saved = ticket.state || {};
+      var heading = document.createElement('h3');
+      heading.textContent = 'Saved ticket dashboard';
+      var details = document.createElement('dl');
+      var budget = saved.budget_status;
+      renderKV(details, [
+        ['Assigned specialist', saved.assigned_specialist || 'Not recorded for this ticket'],
+        ['Routing reason', saved.routing_reason || 'Not recorded for this ticket'],
+        ['Contract finding', saved.contract_answer || 'Not recorded'],
+        ['Contract source', saved.contract_citation || 'Not recorded'],
+        ...(saved.contract_terms_source ? [
+          ['Contract term, scope and schedule', saved.contract_terms],
+          ['Coverage assessment', saved.contract_coverage],
+          ['Pricing and parts markup', saved.contract_pricing],
+          ['Labor-only minimum (USD; no parts, tax or overtime)', saved.contract_labor_estimate || 'Not estimated'],
+          ['Service terms source', saved.contract_terms_source]
+        ] : []),
+        ...(saved.invoice_source ? [
+          ['Invoice / quote work-order reference', saved.invoice_work_order_ref || 'Not recorded'],
+          ['Invoice and quote', saved.invoice_source],
+          ['Approved quote (USD)', String(saved.approved_amount)],
+          ['Invoice total (USD)', String(saved.invoice_amount)],
+          ['Difference (USD)', saved.invoice_variance]
+        ] : []),
+        ['Gemini explanation', saved.contract_explanation || 'Not available for this ticket'],
+        ['Model status', saved.contract_model_status || 'Not recorded for this ticket'],
+        ...(saved.maintenance_model_status ? [
+          ['Maintenance & Inspections recommendation', saved.maintenance_explanation || 'Not available'],
+          ['Maintenance model status', saved.maintenance_model_status]
+        ] : []),
+        ...(saved.invoice_model_status ? [
+          ['Invoice & Budget explanation', saved.invoice_explanation || 'Not available'],
+          ['Invoice model status', saved.invoice_model_status]
+        ] : []),
+        ['Invoice & Budget Specialist', budget === 'awaiting_amounts'
+          ? 'Pending: the approved amount or invoice amount is missing.'
+          : (budget || 'Not checked')]
+      ]);
+      ticketDashboard.append(heading, details);
+      reopenStatus.textContent = 'Saved ticket ' + ticket.work_order_id
+        + ' — Status: ' + ticket.status;
+      if (ticket.status === 'paused_for_approval' && ticket.work_order_id === id && ticket.approval_revision) {
+        var signIn = document.createElement('a');
+        signIn.href = '/manager/approval-session';
+        signIn.target = '_blank';
+        signIn.rel = 'noopener';
+        signIn.textContent = 'Sign in for manager review';
+        reopenStatus.append(' ', signIn);
+        if (saved.vendor_draft) {
+          var reviewDraft = document.createElement('p');
+          reviewDraft.textContent = 'Vendor draft for review (not sent): ' + saved.vendor_draft;
+          ticketDashboard.append(reviewDraft);
+        }
+        var buttons = [];
+        var choices = saved.ticket_category === 'review' || saved.ticket_category === 'invoice' ? [false] : [true, false];
+        choices.forEach(function (approved) {
+          var button = document.createElement('button');
+          button.type = 'button';
+          button.className = approved ? 'btn btn-primary' : 'btn btn-dark';
+          button.textContent = approved ? 'Approve saved review' : 'Reject saved review';
+          buttons.push(button);
+          reopenStatus.append(' ', button);
+          button.addEventListener('click', async function () {
+            if (woIdEl.value.trim() !== id) {
+              reopenStatus.textContent = 'The ID changed. Open the ticket again first.';
+              return;
+            }
+            var reason = approved ? '' : rejectionReason();
+            if (!approved && !reason) return;
+            buttons.forEach(function (b) { b.disabled = true; });
+            openExisting.disabled = true;
+            var note = document.createElement('p');
+            ticketDashboard.append(note);
+            try {
+              var result = await fetch('/tickets/' + encodeURIComponent(id) + '/approve', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({approved: approved, approval_revision: ticket.approval_revision, reason: reason})
+              });
+              var outcome = await result.json();
+              if (!result.ok) throw new Error(typeof outcome.detail === 'string' ? outcome.detail : 'HTTP ' + result.status);
+              if (outcome.approvals_remaining) {
+                note.textContent = 'First approval recorded. A different manager must approve this same revision.';
+              } else if (outcome.status === 'finished' && outcome.state?.manager_approved === approved) {
+                reopenStatus.textContent = (approved ? 'Approved ' : 'Rejected ') + id + ' - Status: finished';
+                note.textContent = 'Review saved. Nothing was sent or paid.';
+              } else {
+                note.textContent = 'Review not confirmed. Open the ticket again.';
+              }
+            } catch (error) {
+              note.textContent = error.message;
+              buttons.forEach(function (b) { b.disabled = false; });
+            } finally {
+              openExisting.disabled = false;
+            }
+          });
+        });
+      }
+    } catch (error) {
+      reopenStatus.textContent = 'Could not look up ' + id + '. ' + error.message;
+    } finally {
+      openExisting.disabled = false;
+    }
+  });
   // Initial manager step: normal Approve / Reject, locked until Step 2.
   configureManagerStep();
 })();

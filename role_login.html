@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sign in | Facilities Service Portal</title>
+<style>
+:root{font-family:system-ui,sans-serif;color:#172c28;background:#eff5f2;color-scheme:light}
+main{max-width:28rem;margin:3rem auto;padding:0 1rem}
+section{background:#fff;border:1px solid #cbdcd5;border-radius:14px;padding:1.4rem}
+h1{margin:0 0 .35rem}p{line-height:1.5}
+label{display:block;margin:.85rem 0 .3rem;font-weight:650}
+input,select,button{font:inherit;box-sizing:border-box;border-radius:7px}
+input,select{width:100%;padding:.65rem;border:1px solid #819b90}
+button{margin-top:1rem;padding:.7rem 1rem;border:0;background:#14604c;color:#fff;font-weight:650}
+button:disabled{opacity:.6} :focus-visible{outline:2px solid #14604c;outline-offset:3px}
+#feedback{min-height:1.5rem;color:#842d24;margin-bottom:0}
+</style>
+</head><body><main><section aria-labelledby="title">
+<h1 id="title">Facilities Service Portal</h1>
+<p>Choose your role and sign in with your assigned account.</p>
+<form id="sign-in">
+<label for="role">Role</label>
+<select name="role" id="role" required>
+<option value="">Choose a role</option><option value="manager">Manager</option><option value="employee">Employee</option>
+</select>
+<label for="username">Username</label>
+<input id="username" name="username" maxlength="100" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+<label for="password">Password</label>
+<input id="password" name="password" type="password" maxlength="300" autocomplete="current-password" required>
+<button type="submit" id="submit">Sign in</button>
+</form>
+<p id="feedback" role="status" aria-live="polite"></p>
+</section></main>
+<script>
+const el=id=>document.getElementById(id);
+el('sign-in').addEventListener('submit',async event=>{
+  event.preventDefault();
+  const button=el('submit'), notice=el('feedback');
+  if(button.disabled)return;
+  const role=el('role').value, username=el('username').value.trim(), password=el('password').value;
+  if(!['manager','employee'].includes(role)||!username||!password){
+    notice.textContent='Choose a role and enter your username and password.';return;
+  }
+  button.disabled=true; button.textContent='Signing in…'; notice.textContent='';
+  el('password').value='';
+  let signedIn=false;
+  try{
+    const response=await fetch('/portal/api/session',{
+      method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({role,username,password})
+    });
+    if(!response.ok)throw Error('Sign-in did not succeed.');
+    signedIn=true; window.location.replace('/portal');
+  }catch{
+    notice.textContent='Could not sign in. Check your role, username and password, then try again.';
+    el('password').focus();
+  }finally{
+    if(!signedIn){button.disabled=false;button.textContent='Sign in';}
+  }
+});
+</script>
+</body></html>

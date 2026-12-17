@@ -1,0 +1,8 @@
+{
+  "invoice_id": "DEMO-INV-204",
+  "work_order_id": "DEMO-ROOM-204",
+  "vendor_id": "DEMO-MECHANICAL",
+  "approved_quote_id": "DEMO-QUOTE-204",
+  "total": "1350.00",
+  "currency": "USD"
+}

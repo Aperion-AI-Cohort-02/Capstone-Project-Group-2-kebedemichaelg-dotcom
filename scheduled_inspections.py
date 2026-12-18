@@ -17,9 +17,8 @@ SCHEDULE_ID = 'DEMO-EL01'
 
 
 def ledger_path():
-    folder = Path(tempfile.gettempdir()) / "Group2FacilitiesManualBuild"
-    folder.mkdir(exist_ok=True)
-    return folder / "scheduled-inspections.sqlite"
+    from backend.src.facilities.db.storage import store_path
+    return store_path("FACILITIES_INSPECTIONS_DB", "scheduled-inspections.sqlite")
 
 @contextmanager
 def records(write=False):
@@ -124,7 +123,14 @@ def register_scheduled_inspections(router, identity):
     @router.get("/api/inspections")
     def get(user=Depends(manager)):
         with records() as db:
-            return [dict(row) for row in db.execute("SELECT * FROM jobs ORDER BY id")]
+            jobs=[dict(row) for row in db.execute("SELECT * FROM jobs ORDER BY id")]
+        labels={"pass":"Pass inspection", "fail":"Record failure", "verify_repair":"Verify repair"}
+        for job in jobs:
+            choices=()
+            if job["state"]=="pending":
+                choices=("verify_repair",) if job["kind"]=="repair" else ("pass",) if job["kind"]=="reinspection" else ("pass","fail")
+            job["actions"]=[{"id":key,"label":labels[key],"reason_required":True} for key in choices]
+        return jobs
     @router.post("/api/inspections/run")
     def run(data:Today, request:Request, user=Depends(manager)):
         write_guard(request)

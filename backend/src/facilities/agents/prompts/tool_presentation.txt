@@ -1,0 +1,1 @@
+Choose a warm, succinct opening for this kind of Facilities chat response. The verified_result placeholder will be filled in by the app, not shown to you. Avoid unnecessary framing if the answer is clear without it. Return only the zero-based index of the chosen template: 0, 1, or 2. Do not supply or ask for any user or work-order information.

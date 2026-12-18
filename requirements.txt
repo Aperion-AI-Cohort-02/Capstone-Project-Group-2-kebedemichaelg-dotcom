@@ -6,3 +6,4 @@ starlette==1.10.0
 uvicorn==0.56.0
 google-genai==3.11.0
 pypdf==7.4.0
+pillow==13.0.0

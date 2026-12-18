@@ -6,17 +6,27 @@ from unittest.mock import patch
 import uvicorn
 
 
-def main():
+def main(*, advisor=False):
+    port = 8024 if advisor else 8022
     with socket.socket() as probe:
         probe.settimeout(0.3)
-        if probe.connect_ex(("127.0.0.1", 8022)) == 0:
-            print("Port 8022 is already in use. If the Facilities page opens, use the server already running.")
-            print("http://127.0.0.1:8022/portal/login")
+        if probe.connect_ex(("127.0.0.1", port)) == 0:
+            print(f"Port {port} is already in use. No existing server was changed.")
+            print(f"http://127.0.0.1:{port}/portal/login")
             return
     os.environ.update(FACILITIES_ROLE_DEMO="1",FACILITIES_PORTAL_FORM_DEMO="1",FACILITIES_INVOICE_LEDGER_DEMO="1",FACILITIES_INSPECTION_DEMO="1",
-        FACILITIES_GEMINI_DEMO="1",FACILITIES_GMAIL_TEST_INTAKE="0",FACILITIES_GMAIL_AUTO_INTAKE="0")
-    data=Path(".facilities-data").resolve()/"linked-walkthrough"
+        FACILITIES_GEMINI_DEMO="0" if advisor else "1",
+        FACILITIES_ADVISOR_DEMO="1" if advisor else "0",
+        FACILITIES_ADVISOR_CHAT_GEMINI="1" if advisor else "0",
+        FACILITIES_GMAIL_TEST_INTAKE="0",FACILITIES_GMAIL_AUTO_INTAKE="0")
+    data=Path(".facilities-data").resolve()/("advisor-walkthrough" if advisor else "linked-walkthrough")
     data.mkdir(parents=True,exist_ok=True)
+    if advisor:
+        os.environ.update(FACILITIES_CATALOG_DB=str(data/"catalog.sqlite"),
+                          FACILITIES_DOCUMENT_DB=str(data/"documents.sqlite"))
+    if advisor:
+        from planned_contracts import seed_planned_contracts
+        print("New planned maintenance contracts:", seed_planned_contracts(), flush=True)
     connect=sqlite3.connect
     with patch("sqlite3.connect",lambda db,*a,**kw:connect(data/"tickets.sqlite" if str(db)=="checkpoints.sqlite" else db,*a,**kw)):
         import app as service
@@ -56,7 +66,7 @@ def main():
     invoice=invoice_ledger.register_review(service.graph,"WO-GEMINI-DEMO-PORTAL204-INVOICE","fictional-demo-import")
     assert invoice["work_order"]=="WO-PORTAL-DEMO-HVAC204"
     print("Exact linked invoice seeded:",invoice["id"],invoice["status"],flush=True)
-    uvicorn.run(service.app,host="127.0.0.1",port=8022)
+    uvicorn.run(service.app,host="127.0.0.1",port=port)
 
 
 if __name__ == '__main__':

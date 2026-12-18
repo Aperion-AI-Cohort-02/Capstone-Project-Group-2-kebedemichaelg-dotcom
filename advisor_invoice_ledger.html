@@ -1,0 +1,118 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Invoice ledger | Facilities</title>
+<style>
+:root{font-family:system-ui,sans-serif;color:#19212b;background:#f1f3f5;--teal:#0b605f;--border:#dce2e8;--muted:#546475}body{margin:0}h1,h2,p{margin-top:0}
+.top{display:flex;justify-content:space-between;align-items:center;padding:.7rem 2.2%;background:white;border-bottom:1px solid var(--border)}.frame{display:grid;grid-template-columns:13rem minmax(0,1fr)}
+nav{padding:1.35rem .8rem}nav a{display:block;padding:.6rem .7rem;border-radius:8px;color:#163542;text-decoration:none}nav a[aria-current]{background:#e0eeee;font-weight:700;color:#075456}nav p{color:var(--muted);font-size:.86rem;margin:.9rem .7rem}
+main{min-width:0;margin:1.65rem max(1rem,3%) 4rem}.muted{color:var(--muted)}section{background:white;border:1px solid var(--border);padding:1rem;margin:0 0 .85rem;border-radius:12px;min-width:0}
+input,button{font:inherit;padding:.5rem;margin:.2rem;border-radius:7px}input{border:1px solid #aebec8}button{background:var(--teal);color:white;border:0;cursor:pointer}button:disabled{opacity:.58}
+select{font:inherit}#filter{display:flex;flex-wrap:wrap;align-items:end;gap:.25rem}#filter label{display:flex;flex-direction:column}
+table{border-collapse:collapse;width:100%;min-width:610px}td,th{padding:.65rem;border-bottom:1px solid var(--border);text-align:left}thead{background:#eef2f5}tfoot{background:#eef2f5;font-weight:700}.scroll{overflow:auto}.ledger-layout{display:grid;grid-template-columns:3fr 2fr;gap:1rem}
+td button{background:none;color:var(--teal);text-align:left;text-decoration:underline;padding:0} .selected{background:#fff8e8}.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem}.summary div{padding:.65rem;border:1px solid var(--border);border-radius:8px}.summary small{display:block;color:var(--muted)}.summary strong{display:block;margin-top:.35rem}
+#history li{padding:.45rem 0;border-bottom:1px solid var(--border);overflow-wrap:anywhere}.warning{color:#814700}.quiet{background:white;color:#183039;border:1px solid var(--border)}
+@media(max-width:900px){.frame{display:block}nav{display:flex;flex-wrap:wrap;gap:.2rem}nav p{display:none}}@media(max-width:640px){.ledger-layout{grid-template-columns:1fr}.summary{grid-template-columns:1fr}}
+</style></head><body><header class="top"><strong>Facilities Assistant · Manager</strong><button type="button" class="quiet" id="signOut">Sign out</button></header>
+<div class="frame"><nav aria-label="Manager tools"><a href="/portal">Tickets</a><a href="/portal/ledger" aria-current="page">Invoice ledger</a><a href="/portal/inspections">Scheduled inspections</a><p>Payments are simulated. No money moves.</p></nav><main>
+<h1>Invoice ledger</h1><p class="muted">A matching invoice needs verified work and a manager decision before it can be marked simulated paid.</p>
+<p id="invoiceFocus" hidden>Showing invoice <strong id="invoiceFocusId"></strong>. <a href="/portal/ledger">Show all invoices</a></p>
+<section><form id="filter"><label>Paid from <input type="date" id="start"></label><label>to <input type="date" id="end"></label><button>Apply</button></form></section>
+<section><div class="scroll"><table><thead><tr><th>Invoice</th><th>Work order</th><th>Invoiced</th><th>Approved quote</th><th>Difference</th><th>Status</th></tr></thead>
+<tbody id="rows"></tbody><tfoot><tr><td colspan="3" id="totalLabel">Paid in selected dates (simulated)</td><td id="total">$0.00</td><td colspan="2" id="paidCount"></td></tr></tfoot></table></div></section>
+<div class="ledger-layout"><section id="invoiceDetail" aria-live="polite"><h2>Invoice details</h2><p>Select an invoice.</p></section>
+<section><h2>History</h2><ul id="history"></ul></section></div>
+<section><form id="import"><label>Invoice specialist review ID <input id="review" required></label><button>Add to ledger</button></form><p id="message" role="status"></p></section>
+</main><script>
+const $=id=>document.getElementById(id), url='/portal/api/invoice-ledger', msg=$('message');
+const money=c=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(c/100);
+const invoiceParams = new URLSearchParams(window.location.search).getAll('invoice');
+const focusedInvoice = invoiceParams.length === 1 && /^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/.test(invoiceParams[0])
+ ? invoiceParams[0] : null;
+const invalidInvoiceFocus = invoiceParams.length > 0 && !focusedInvoice;
+if(focusedInvoice){
+ $('invoiceFocus').hidden=false; $('invoiceFocusId').textContent=focusedInvoice;
+ $('totalLabel').textContent='Simulated paid for this invoice:';
+}
+const labels={pending_review:'Pending review',hold_mismatch:'On hold: amount mismatch',correction_requested:'Correction requested (not sent)',approved:'Approved, not paid',simulated_paid:'Simulated paid',approved_demo_work_verified:'Approved; demo work verified'};
+async function request(path, body){
+ const options=body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store'};
+ const r=await fetch(path,options), data=await r.json();
+ if(!r.ok)throw Error(typeof data.detail==='string'?data.detail:'Check the review ID and date range.');
+ return data;
+}
+function cell(tr,value){const td=document.createElement('td');td.textContent=value;tr.append(td);return td}
+let activeInvoice=focusedInvoice, latestData=null;
+function draw(){
+ const {invoices,events,paidTotal,paidCount}=latestData;
+ const row=invoices.find(x=>x.id===activeInvoice)||invoices[0];activeInvoice=row?.id||null;
+ $('total').textContent=money(paidTotal);$('paidCount').textContent=paidCount+' simulated payment'+(paidCount===1?'':'s');
+ $('rows').replaceChildren();$('history').replaceChildren();
+ const detail=$('invoiceDetail');detail.replaceChildren();
+ if(!row){
+  const tr=document.createElement('tr');cell(tr,'No saved invoices in this view.').colSpan=6;$('rows').append(tr);
+  detail.textContent='No invoice selected.';return;
+ }
+ function add(tag,value,where=detail){const n=document.createElement(tag);n.textContent=value;where.append(n);return n;}
+ for(const item of invoices){
+  const tr=document.createElement('tr');tr.className=item.id===row.id?'selected':'';
+  const choose=add('button',item.id,cell(tr,''));choose.type='button';choose.setAttribute('aria-pressed',String(item.id===row.id));
+  choose.onclick=()=>{activeInvoice=item.id;draw();};
+  const link=add('a',item.work_order,cell(tr,''));link.href='/portal?ticket='+encodeURIComponent(item.work_order);
+  for(const value of [money(item.cents),money(item.approved_cents),money(item.cents-item.approved_cents),labels[item.status]||item.status])cell(tr,value);
+  $('rows').append(tr);
+ }
+ const delta=row.cents-row.approved_cents;
+ add('small',row.id);
+ add('h2',delta>0?'This invoice is '+money(delta)+' over the approved quote':delta===0?'Invoice matches the approved amount':'Invoice differs from the approved quote');
+ add('p',row.description||'Invoice details');
+ const summary=document.createElement('div');summary.className='summary';detail.append(summary);
+ for(const [label,total] of [['Invoiced',row.cents],['Approved quote',row.approved_cents],['Difference',delta]]){
+  const box=document.createElement('div');summary.append(box);add('small',label,box);add('strong',(label==='Difference'&&total>0?'+':'')+money(total),box);
+ }
+ add('p',labels[row.status]||row.status);
+ const action=row.status==='pending_review'?'approve':row.status==='approved'?'simulate_paid':row.status==='hold_mismatch'?'request_correction':null;
+ if(action){
+  let field;
+  if(action==='request_correction'){
+   const label=add('label','Reason for correction (local only; not sent)');field=document.createElement('input');field.maxLength=500;label.append(field);
+  }else if(action==='approve'){
+   const label=add('label','');field=document.createElement('input');field.type='checkbox';label.append(field,' I verified the fictional work.');
+  }
+  const button=add('button',action==='approve'?'Approve':action==='simulate_paid'?'Record simulated payment':'Request correction');
+  button.type='button';
+  button.onclick=async()=>{
+   const reason=action==='request_correction'?field.value.trim():'';
+   if(action==='request_correction'&&!reason){msg.textContent='Enter a correction reason.';field.focus();return;}
+   button.disabled=true;
+   try{
+    const payload=action==='request_correction'?{action,revision:row.revision,reason}
+         :{action,revision:row.revision,work_verified_for_demo:field?.checked===true};
+    await request(url+'/'+encodeURIComponent(row.id)+'/decision',payload);
+    msg.textContent=action==='simulate_paid'?'Simulated payment recorded. No money moved.':action==='approve'?'Approved. No payment recorded.':'Correction recorded. Nothing sent.';
+    await refresh();
+   }catch(e){msg.textContent=e.message;button.disabled=false;}
+  };
+ }
+ if(row.status==='hold_mismatch'){const blocked=add('button','Approve');blocked.type='button';blocked.disabled=true;add('p','A mismatch cannot be approved.');}
+ const history=events.filter(event=>event.invoice===row.id);
+ for(const event of history){
+  add('li',(labels[event.status]||event.status)+' · '+event.actor+' · '+event.at_utc+(event.reason?' · '+event.reason:''),$('history'));
+ }
+ if(!history.length)add('li','No recorded events yet.',$('history'));
+}
+async function refresh(){
+ if(invalidInvoiceFocus)throw Error('This invoice link is not valid.');
+ const q=new URLSearchParams();
+ for(const k of ['start','end'])if($(k).value)q.set(k,$(k).value);
+ if(focusedInvoice)q.set('invoice',focusedInvoice);
+ const data=await request(url+'?'+q);
+ const invoices=data.invoices.filter(row=>!focusedInvoice||row.id===focusedInvoice);
+ const paid=invoices.filter(row=>{
+  const day=typeof row.paid_at==='string'?row.paid_at.slice(0,10):'';
+  return row.status==='simulated_paid'&&day&&(!$('start').value||day>=$('start').value)&&(!$('end').value||day<=$('end').value);
+ });
+ latestData={invoices,events:data.history,paidTotal:paid.reduce((sum,row)=>sum+row.cents,0),paidCount:paid.length};draw();
+}
+$('signOut').onclick=async()=>{try{await request('/portal/api/session/logout',{});location.replace('/portal/login');}catch(e){msg.textContent=e.message;}};
+$('filter').addEventListener('submit',e=>{e.preventDefault();refresh().catch(e=>msg.textContent=e.message)});
+$('import').addEventListener('submit',async e=>{e.preventDefault();try{await request(url+'/import',{review_id:$('review').value.trim()});msg.textContent='Review saved to the ledger.';await refresh();}catch(e){msg.textContent=e.message}});
+refresh().catch(e=>msg.textContent=e.message);
+</script></html>

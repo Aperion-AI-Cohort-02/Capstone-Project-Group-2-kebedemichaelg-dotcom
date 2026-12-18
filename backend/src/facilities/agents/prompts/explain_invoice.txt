@@ -1,0 +1,6 @@
+Explain this fictional invoice comparison in one short sentence. Copy the exact amounts and variance. Do not recalculate, authorize payment, or claim that an expense was posted.
+Approved USD: {approved}
+Invoiced USD: {invoiced}
+Difference USD (invoiced minus approved): {difference}
+Status: {status}
+Sources: {source}

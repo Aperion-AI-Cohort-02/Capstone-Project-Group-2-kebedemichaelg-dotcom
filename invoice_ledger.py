@@ -56,9 +56,8 @@ class Decision(BaseModel):
 
 
 def _ledger_path():
-    directory = Path(tempfile.gettempdir()) / "Group2FacilitiesManualBuild"
-    directory.mkdir(exist_ok=True)
-    return directory / "invoice-ledger.sqlite"
+    from backend.src.facilities.db.storage import store_path
+    return store_path("FACILITIES_INVOICE_DB", "invoice-ledger.sqlite")
 
 
 @contextmanager
@@ -81,6 +80,22 @@ def _db(path, *, write=False):
             CREATE TABLE IF NOT EXISTS invoice_correction_notes(
                 invoice TEXT PRIMARY KEY, reason TEXT NOT NULL, actor TEXT NOT NULL, at_utc TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS portal_service_reports(
+                work_order TEXT PRIMARY KEY, report_id TEXT NOT NULL UNIQUE, approved_revision TEXT NOT NULL,
+                submitted_by TEXT NOT NULL, scope TEXT NOT NULL, visit_ref TEXT NOT NULL, completed_on TEXT NOT NULL,
+                summary TEXT NOT NULL, submitted_at TEXT NOT NULL, verified_by TEXT, verified_at TEXT,
+                CHECK((verified_by IS NULL)=(verified_at IS NULL)),
+                CHECK(verified_by IS NULL OR verified_by<>submitted_by)
+            );
+            CREATE TABLE IF NOT EXISTS invoice_report_bindings(
+                invoice TEXT PRIMARY KEY, report_id TEXT NOT NULL, approved_revision TEXT NOT NULL
+            );
+            CREATE TRIGGER IF NOT EXISTS service_report_evidence_locked
+            BEFORE UPDATE OF work_order,report_id,approved_revision,submitted_by,scope,visit_ref,completed_on,summary,submitted_at
+            ON portal_service_reports BEGIN SELECT RAISE(ABORT,'Service report evidence is immutable'); END;
+            CREATE TRIGGER IF NOT EXISTS service_report_verification_locked
+            BEFORE UPDATE OF verified_by,verified_at ON portal_service_reports WHEN OLD.verified_at IS NOT NULL
+            BEGIN SELECT RAISE(ABORT,'Service report verification is immutable'); END;
             CREATE TABLE IF NOT EXISTS invoice_events(
                 id INTEGER PRIMARY KEY, invoice TEXT NOT NULL, status TEXT NOT NULL,
                 actor TEXT NOT NULL, at_utc TEXT NOT NULL
@@ -114,6 +129,65 @@ def _row(db, ident):
         raise HTTPException(404, "Invoice not found.")
     return dict(row)
 
+
+
+def _approved_work(graph, work_order):
+    snap = graph.get_state({"configurable":{"thread_id":work_order}})
+    state = snap.values
+    if (not snap.next and state.get("manager_approved") is True and state.get("approved_revision")
+            and state.get("ticket_category") == "maintenance" and state.get("manager_review_scope")):
+        return state
+    return None
+
+
+def _report(db, work_order):
+    row = db.execute("SELECT * FROM portal_service_reports WHERE work_order=?", (work_order,)).fetchone()
+    return dict(row) if row else None
+
+
+def current_service_report(work_order):
+    with _db(_ledger_path()) as db:
+        return _report(db, work_order)
+
+
+def _verified_report(db, graph, work_order):
+    work = _approved_work(graph, work_order)
+    report = _report(db, work_order)
+    return report if (work and report and report["verified_at"]
+        and report["approved_revision"] == work["approved_revision"]
+        and report["scope"] == work["manager_review_scope"]) else None
+
+
+def submit_service_report(graph, work_order, owner, completed_on, visit_ref, summary):
+    from uuid import uuid4
+    with _db(_ledger_path(), write=True) as db:
+        work = _approved_work(graph, work_order)
+        if not work or work.get("portal_owner") != owner:
+            raise HTTPException(409,"An approved work scope is required before submitting a service report.")
+        if completed_on > date.today():
+            raise HTTPException(422,"Completion date cannot be in the future.")
+        if _report(db, work_order):
+            raise HTTPException(409,"A report is already saved for this work order.")
+        ident="SR-"+uuid4().hex[:16].upper()
+        db.execute("INSERT INTO portal_service_reports VALUES (?,?,?,?,?,?,?,?,?,NULL,NULL)",
+                   (work_order,ident,work["approved_revision"],owner, work["manager_review_scope"],
+                    visit_ref,completed_on.isoformat(),summary,_utc()))
+        return _report(db, work_order)
+
+
+def verify_service_report(graph, work_order, ident, manager):
+    with _db(_ledger_path(), write=True) as db:
+        work = _approved_work(graph, work_order)
+        report = _report(db, work_order)
+        if (not work or not report or report["report_id"] != ident or report["verified_at"]
+                or report["scope"] != work["manager_review_scope"]
+                or report["approved_revision"] != work["approved_revision"]):
+            raise HTTPException(409,"The report or approved work revision changed, or verification already exists.")
+        if report["submitted_by"] == manager:
+            raise HTTPException(403,"The person who submitted the report cannot verify it.")
+        db.execute("UPDATE portal_service_reports SET verified_by=?,verified_at=? WHERE report_id=?",
+                   (manager,_utc(),ident))
+        return _report(db,work_order)
 
 
 def linked_invoice_summaries(work_order):
@@ -188,7 +262,8 @@ def register_invoice_ledger(router, identity, graph):
 
     @router.get("/ledger", include_in_schema=False)
     def page(actor=Depends(manager)):
-        return FileResponse(Path(__file__).with_name("invoice_ledger.html"), headers=NO_STORE)
+        page_name = "advisor_invoice_ledger.html" if os.getenv("FACILITIES_ADVISOR_DEMO") == "1" else "invoice_ledger.html"
+        return FileResponse(Path(__file__).with_name(page_name), headers=NO_STORE)
 
     @router.get("/api/invoice-ledger")
     def results(start: date | None = None, end: date | None = None, invoice: str | None = None, actor=Depends(manager)):
@@ -203,6 +278,28 @@ def register_invoice_ledger(router, identity, graph):
                 "WHERE (? IS NULL OR e.invoice=?) ORDER BY e.id DESC", (invoice,invoice))]
         paid = [r for r in rows if r["paid_at"] and (not start or date.fromisoformat(r["paid_at"][:10]) >= start)
                 and (not end or date.fromisoformat(r["paid_at"][:10]) <= end)]
+        for row in rows:
+            row["variance_cents"]=row["cents"]-row["approved_cents"]
+            status=row["status"]
+            actions=[]
+            if status=="hold_mismatch" and row["variance_cents"]!=0:
+                actions=[{"id":"request_correction","label":"Request correction","reason_required":True}]
+            elif status=="pending_review" and row["variance_cents"]==0:
+                linked=graph.get_state({"configurable":{"thread_id":row["work_order"]}})
+                state=linked.values
+                if (not linked.next and state.get("manager_approved") is True and state.get("ticket_category")=="maintenance"
+                        and state.get("contract_service_id")=="DEMO-HVAC-2026"):
+                    if os.getenv("FACILITIES_SPLIT_MODE") == "1":
+                        with _db(_ledger_path()) as db:
+                            report = _verified_report(db,graph,row["work_order"])
+                        if report:
+                            row["service_report_id"] = report["report_id"]
+                            actions=[{"id":"approve","label":"Approve invoice"}]
+                    else:
+                        actions=[{"id":"approve","label":"Approve invoice","work_verified_for_demo_required":True}]
+            elif status=="approved":
+                actions=[{"id":"simulate_paid","label":"Record simulated payment"}]
+            row["actions"]=actions
         return JSONResponse({"invoices": rows, "history": events,
                              "paid_total_cents": sum(r["cents"] for r in paid)}, headers=NO_STORE)
 
@@ -245,12 +342,26 @@ def register_invoice_ledger(router, identity, graph):
                         or linked.values.get("ticket_category") != "maintenance"
                         or linked.values.get("contract_service_id") != "DEMO-HVAC-2026"):
                     raise HTTPException(409, "The linked fictional repair needs a saved manager approval first.")
-                if not payload.work_verified_for_demo:
-                    raise HTTPException(409, "Confirm fictional work completion before approving.")
-                target, paid_at, event = "approved", None, "approved_demo_work_verified"
+                if os.getenv("FACILITIES_SPLIT_MODE") == "1":
+                    report = _verified_report(db,graph,row["work_order"])
+                    if not report:
+                        raise HTTPException(409,"A separately verified service report is required before invoice approval.")
+                    db.execute("INSERT INTO invoice_report_bindings VALUES (?,?,?)",
+                               (ident,report["report_id"],report["approved_revision"]))
+                    target, paid_at, event = "approved", None, "approved_with_verified_service_report"
+                else:
+                    if not payload.work_verified_for_demo:
+                        raise HTTPException(409, "Confirm fictional work completion before approving.")
+                    target, paid_at, event = "approved", None, "approved_demo_work_verified"
             else:
                 if row["status"] != "approved":
                     raise HTTPException(409, "Only an approved invoice can be marked simulated paid.")
+                if os.getenv("FACILITIES_SPLIT_MODE") == "1":
+                    report = _verified_report(db,graph,row["work_order"])
+                    anchor = db.execute("SELECT report_id,approved_revision FROM invoice_report_bindings WHERE invoice=?",
+                                        (ident,)).fetchone()
+                    if not report or not anchor or tuple(anchor) != (report["report_id"],report["approved_revision"]):
+                        raise HTTPException(409,"No current verified service report is bound to this invoice approval.")
                 if db.execute("SELECT 1 FROM invoices WHERE work_order=? AND status='simulated_paid'", (row["work_order"],)).fetchone():
                     raise HTTPException(409, "This fictional work order already has a simulated payment.")
                 target, paid_at, event = "simulated_paid", _utc(), "simulated_paid"

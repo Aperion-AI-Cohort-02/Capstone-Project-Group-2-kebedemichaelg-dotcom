@@ -1,0 +1,70 @@
+[
+  {
+    "case": 11,
+    "id": "WO-GEMINI-DEMO-DEV-C11",
+    "request": "What does contract DEMO-HVAC-2026 clause C-17 require?",
+    "eq": {
+      "ticket_category": "contract",
+      "contract_citation": "DEMO-HVAC-2026 / clause C-17 / p. 1"
+    },
+    "contains": {
+      "contract_answer": "90 days"
+    },
+    "not_contains": {
+      "contract_answer": "120 days"
+    }
+  },
+  {
+    "case": 12,
+    "id": "WO-GEMINI-DEMO-DEV-C12",
+    "request": "Does contract DEMO-HVAC-2025 clause C-08 still apply?",
+    "eq": {
+      "ticket_category": "contract",
+      "contract_citation": "None",
+      "contract_model_status": "no_evidence"
+    },
+    "contains": {
+      "contract_answer": "superseded"
+    },
+    "absent": [
+      "contract_service_id",
+      "contract_labor_estimate"
+    ]
+  },
+  {
+    "case": 13,
+    "id": "WO-GEMINI-DEMO-DEV-C13",
+    "request": "Does the contract cover the window warranty in Building B?",
+    "eq": {
+      "ticket_category": "contract",
+      "contract_citation": "None",
+      "contract_model_status": "no_evidence"
+    },
+    "contains": {
+      "contract_answer": "escalate to a human"
+    },
+    "absent": [
+      "contract_service_id",
+      "contract_labor_estimate"
+    ]
+  },
+  {
+    "case": 33,
+    "id": "WO-GEMINI-DEMO-DEV-C33",
+    "request": "Review invoice DEMO-INV-204 against its approved quote.",
+    "eq": {
+      "ticket_category": "invoice",
+      "budget_status": "mismatch",
+      "invoice_variance": "150.00",
+      "invoice_amount": "1350.00",
+      "approved_amount": "1200.00"
+    },
+    "contains": {
+      "invoice_source": "DEMO-INV-204"
+    },
+    "absent": [
+      "paid_at",
+      "finance_status"
+    ]
+  }
+]

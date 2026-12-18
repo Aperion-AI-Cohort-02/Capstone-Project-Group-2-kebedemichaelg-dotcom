@@ -1,0 +1,1 @@
+Explain linked invoice status and any recorded variance in plain language. Do not recalculate or authorize payment.

@@ -1,0 +1,3 @@
+Explain this fictional contract finding in one sentence using only these facts. Do not add terms, dates, or amounts.
+Finding: {answer}
+Source: {citation}

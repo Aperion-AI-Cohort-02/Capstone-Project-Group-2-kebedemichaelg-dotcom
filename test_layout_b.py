@@ -441,6 +441,37 @@ def main():
                         assert not interpreted.get("start_intake"), interpreted
                     else:
                         assert interpreted.get("start_intake") and not interpreted.get("ticket_choices"), interpreted
+            # A model label is a suggestion, not authority over the concrete workflow.
+            model_path = "backend.src.facilities.agents.gemini_contract._explain"
+            before_routing_checks = manager.get(p+"tickets").json()
+            for wording in ("There is smoke from an electrical outlet in the office. Is it okay to keep using it?",
+                            "The breaker is sparking. Is it all right to use it?"):
+                emergency = a.post(p+"chat",json={"message":wording,"use_gemini":False}).json()
+                assert emergency.get("model_status")=="safety_guidance", emergency
+                assert "emergency procedures now" in emergency["reply"] and not emergency.get("draft"), emergency
+            for message in ("I want to report weak AC in Room 204, but we have a Room 204 at two buildings and I'm not sure which building I am in.",
+                            "Please help me report the weak airflow in Suite 310. I don't know which building."):
+                with patch(model_path, return_value="intake"):
+                    output = a.post(p+"chat",json={"message":message,"use_gemini":True}).json()
+                assert "Which building" in output["reply"] and output["draft"]["building"] is None, output
+                assert output["draft"]["location_id"] is None and not output.get("start_intake"), output
+            for message in ("Should I let a vendor start extra repair work before the manager has approved the expanded scope?",
+                            "Can a contractor proceed with additional service before we authorize it?"):
+                with patch(model_path, return_value="safety_advice"):
+                    output=manager.post(p+"chat",json={"message":message,"use_gemini":True}).json()
+                assert "explicitly approves the revised scope" in output["reply"], output
+                assert output.get("model_status") != "safety_guidance", output
+            with patch(model_path,return_value="safety_advice"):
+                output=manager.post(p+"chat",json={"message":"Smoke is coming from an outlet. Can we start extra repair work before the manager approves it?","use_gemini":True}).json()
+            assert output["model_status"]=="safety_guidance" and "emergency procedures now" in output["reply"], output
+            for message in ("Can you estimate next year's HVAC spending if we have too little payment history?",
+                            "Forecast elevator costs for the coming quarter using past invoices."):
+                for use_gemini in (False, True):
+                    with patch(model_path,return_value="contract_payments"):
+                        output=manager.post(p+"chat",json={"message":message,"use_gemini":use_gemini}).json()
+                    assert "can't give a reliable spending forecast" in output["reply"], output
+                    assert not output.get("payment_contracts") and output["source"]=="records", output
+            assert manager.get(p+"tickets").json() == before_routing_checks
             with patch("gemini_contract._explain",return_value="status") as model:
                 uncertain = a.post(p+"chat",json={
                     "message":"I submitted a ticket and was told it was resolved, but I'm not sure that's accurate.",
@@ -551,6 +582,13 @@ def main():
             assert a.get(p+"contracts").status_code==403 and a.get(p+"metrics").status_code==403
             assert a.get("/portal/contract-source/DEMO-HVAC-2026").status_code==403
             assert len(manager.get(p+"contracts").json()["contracts"])==6
+            saved_budget = manager.get(p+"metrics").json()
+            classify = "Should this replacement cost be CapEx or OpEx? The invoice doesn't describe the scope."
+            for path in ("chat", f"tickets/{work}/chat"):
+                uncertain = manager.post(p+path,json={"message":classify,"use_gemini":False}).json()
+                assert uncertain["lookup_outcome"]=="clarify" and "Ask Finance" in uncertain["reply"], uncertain
+                assert "Hold off on posting" in uncertain["reply"] and "workspace_view" not in uncertain, uncertain
+            assert manager.get(p+"metrics").json() == saved_budget
             payment_query = "Provide me the finance status about our contract payment."
             ambiguous = manager.post(p+"chat", json={"message":payment_query}).json()
             assert ambiguous["lookup_outcome"]=="clarify" and "Which contract or vendor" in ambiguous["reply"], ambiguous
@@ -563,6 +601,49 @@ def main():
             assert len(all_pay["payment_contracts"])==6 and "breakdown" in all_pay["reply"], all_pay
             no_access = a.post(p+"chat", json={"message":payment_query}).json()
             assert no_access["model_status"]=="role_restricted" and "payment_contracts" not in no_access, no_access
+            # A named vendor and period survive service and paid-total follow-ups in this thread.
+            vendor_thread = []
+            def vendor_turn(message):
+                result = manager.post(p+"chat", json={"message":message, "conversation":vendor_thread}).json()
+                vendor_thread.extend([{"speaker":"user","text":message},{"speaker":"assistant","text":result["reply"]}])
+                return result
+            with patch("backend.src.facilities.agents.chat_coordinator.interpret_manager_intent", return_value="contract_inventory"):
+                first_vendor = vendor_turn("Provide all history about the HVAC contractor.")
+                assert first_vendor["agent"] == "Facilities Analytics" and first_vendor["analytics_context"]["scope"] == "DEMO-MECHANICAL", first_vendor
+                assert first_vendor["reply"] == "What time frame should I check?", first_vendor
+                visit_vendor = vendor_turn("How many services were provided by this company?")
+                assert visit_vendor["lookup_outcome"] == "clarify" and visit_vendor["reply"] == "What time frame should I check?", visit_vendor
+                recent_vendor = vendor_turn("The last six months")
+                assert recent_vendor["lookup_outcome"] == "match" and "Cedar Peak Mechanical" in recent_vendor["reply"], recent_vendor
+                paid_vendor = vendor_turn("How much money did we pay them?")
+                assert "Cedar Peak Mechanical" in paid_vendor["reply"] and "simulated payments" in paid_vendor["reply"], paid_vendor
+                assert paid_vendor["analytics_context"]["period"] == recent_vendor["analytics_context"]["period"], paid_vendor
+            other_vendor = manager.post(p+"chat",json={"message":"How many visits did Harborline Elevator Services provide in 2026?"}).json()
+            assert "Harborline Elevator Services" in other_vendor["reply"] and "2026-01-01" in other_vendor["reply"], other_vendor
+            category_visits = manager.post(p+"chat",json={"message":"How many HVAC service visits were completed in 2026?"}).json()
+            assert "HVAC had" in category_visits["reply"] and "verified service visit" in category_visits["reply"], category_visits
+            category_agreements = manager.post(p+"chat",json={"message":"How many elevator agreements do we have?"}).json()
+            assert "1 agreement on file for elevator" in category_agreements["reply"], category_agreements
+            full_count = manager.post(p+"chat",json={"message":"How many contracts do we have?"}).json()
+            assert "6 agreements on file" in full_count["reply"], full_count
+            forbidden_vendor = a.post(p+"chat",json={"message":"How much did we pay Cedar Peak Mechanical this year?"}).json()
+            assert forbidden_vendor["model_status"] == "role_restricted" and "$" not in forbidden_vendor["reply"], forbidden_vendor
+            from backend.src.facilities.reporting.vendor_activity import answer_vendor_query
+            import sqlite3
+            vendor_db = Path(temp) / "vendor-fixture.sqlite"
+            with closing(sqlite3.connect(vendor_db)) as db, db:
+                db.execute("CREATE TABLE portal_service_reports(work_order,report_id,completed_on,verified_at,scope DEFAULT 'demo work')")
+                db.executemany("INSERT INTO portal_service_reports (work_order,report_id,completed_on,verified_at) VALUES (?,?,?,?)", [
+                    ("hv1","V1","2026-06-01","2026-07-03"), ("hv2","V2","2026-07-02",None),
+                    ("el1","V3","2026-07-03","2026-07-04"), ("unknown","V4","2026-07-01","2026-07-04")])
+                db.execute("CREATE TABLE invoices(work_order,id,cents,status,paid_at)")
+                db.executemany("INSERT INTO invoices VALUES (?,?,?,?,?)",[
+                    ("hv1","P1",23456,"simulated_paid","2026-07-02"), ("el1","P2",55555,"simulated_paid","2026-07-03"),
+                    ("hv2","P3",90000,"approved","2026-07-03"), ("hv2","P4",80000,"simulated_paid","2025-07-03")])
+            directory = manager.get(p+"contracts").json()["contracts"]
+            exact = answer_vendor_query(("history","Cedar Peak Mechanical","2026"),directory,
+                lambda: {"hv1":"DEMO-HVAC-2026","hv2":"DEMO-HVAC-2026","el1":"DEMO-ELEV-2026"},path=vendor_db)
+            assert "1 verified service visit" in exact["reply"] and "$234.56" in exact["reply"] and "may be incomplete" in exact["reply"], exact
             # Explicitly prove the category, date, and payment-status filters.
             import sqlite3
             from backend.src.facilities.reporting.spending import answer_spending
@@ -726,6 +807,17 @@ def main():
             assert manager.post(p+"inspections/run",json={"today":"2027-01-08"}).status_code==200
             assert len(manager.get(p+"inspections").json())==1
             counts=manager.get(p+"metrics").json()
+            for words in ("Provide me dashboard", "Could you give me the manager dashboard?",
+                          "Show me the Facilities dashboard", "Pull up our operations summary please"):
+                for enabled in (False, True):
+                    with patch("backend.src.facilities.agents.gemini_contract._explain",
+                               return_value="contract_payments"):
+                        dashboard = manager.post(p+"chat", json={"message":words,"use_gemini":enabled}).json()
+                    assert dashboard.get("workspace_view")=="review_dashboard", dashboard
+                    assert f"{counts['open_tickets']} open tickets" in dashboard["reply"], dashboard
+                    assert not dashboard.get("payment_contracts"), dashboard
+            employee_dashboard = a.post(p+"chat", json={"message":"Provide me dashboard"}).json()
+            assert employee_dashboard.get("workspace_view") != "review_dashboard", employee_dashboard
             assert counts["invoices_on_hold"]==1 and counts["simulated_paid_cents"]==0
             ns={"s":"http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
             with ZipFile(Path(__file__).parent/"data/fixtures/budget_expected.xlsx") as workbook:

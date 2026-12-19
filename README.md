@@ -29,6 +29,24 @@ Chat is the main interface for the demonstrated employee and manager workflows, 
 
 **Reference:** *Facilities Maintenance & Spend Assistant* (original Group 2 proposal), Sections 2–5 and 8.
 
+## What's new in this checkpoint
+
+- The manager dashboard separates invoice holds, simulated payments, and approved-but-unpaid invoices from the undated sample budget. Do not add the sample figures to the ledger totals.
+- The chat and results panes provide more room. An exact ticket retry returns the original ticket number, and managers can review matching reports without automatically linking them.
+- Vendor follow-ups retain the vendor and time frame. Reports about hazards, changes in work scope, and unclear CapEx/OpEx costs receive explicit guidance.
+
+Try these as a manager: **Open the dashboard**; **Who is our HVAC contractor?**; **How many times did they come out?**; **2026**; **What did we pay them?**
+
+After starting the Docker demo as described below, you can load optional fictional contractor history:
+
+```sh
+docker compose --env-file .layout-b-compose.env exec backend python -m backend.src.facilities.db.demo_history --apply
+```
+
+This repeatable command adds fictional examples across six contractor categories to your demo volume. It does not make real payments. Do not run it against real data.
+
+Local backend checks, the Room 204 walkthrough, and 29 interface tests passed. The full 52-case acceptance run is **not complete**. This is a classroom demo checkpoint, not a production release.
+
 ## Quick start
 
 **Prerequisites:** Access to the classroom repository and Docker Desktop with Docker Compose. Run these commands from the repository root on the `manual-build` branch. Python is only needed on the host if you want to run the test scripts directly.

@@ -23,6 +23,17 @@ _NEXT_STEP = {
 }
 
 
+def employee_close_request(text):
+    """Identify a request to close the selected ticket, not a status question."""
+    return bool(re.search(
+        r"^\s*(?:(?:can|could|should|may)\s+(?:we|i|you)\s+|please\s+)?"
+        r"(?:close|mark (?:as )?(?:resolved|complete))\s+(?:(?:this|that|the|my)\s+)?"
+        r"(?:ticket|request|work order|it)\b|"
+        r"^\s*(?:(?:can|could|should)\s+(?:we|you|i)\s+|please\s+)?"
+        r"mark\s+(?:this|that|the|my)\s+(?:ticket|request|work order)\s+(?:as\s+)?(?:resolved|complete)\b",
+        text, re.I))
+
+
 def employee_restricted_action(message, history=()):
     for action, pattern in _ACTIONS.items():
         if pattern.search(message):

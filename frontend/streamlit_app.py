@@ -9,7 +9,7 @@ import streamlit as st
 from api_client import APIClient, APIError
 from approval_app import approval_page, render_decision, stage_invoice, stage_ticket
 from dashboard import dashboard_page
-from theme import apply_theme
+from theme import apply_theme, priority_overview, ticket_overview
 
 st.set_page_config(page_title="Facilities Assistant", page_icon="🛠️", layout="wide", initial_sidebar_state="collapsed")
 apply_theme()
@@ -136,7 +136,7 @@ def intake_page(api, *, in_chat=False):
             st.session_state.pop("chat_ticket_draft", None)
             st.session_state["chat_draft_revision"] = st.session_state.get("chat_draft_revision", 0) + 1
             st.session_state["chat_photo_revision"] = st.session_state.get("chat_photo_revision", 0) + 1
-        success("Request saved: " + saved["id"])
+        success(("Already submitted: " if saved.get("already_submitted") else "Request saved: ") + saved["id"])
 
 
 def reset_chat_intake():
@@ -616,7 +616,8 @@ def chat_intake(api, composer, transcript, thread):
         if ready and st.button("Confirm and submit", type="primary", disabled=oversize):
             values = (draft["building"], draft["category"], draft["location_id"], draft["description"])
             saved = api.submit_ticket(*values, photo=photo.getvalue()) if photo is not None else api.submit_ticket(*values)
-            thread.append(("assistant", "Facilities Request Assistant", "Request saved: " + saved["id"]))
+            text = ("You already submitted that request: " if saved.get("already_submitted") else "Request saved: ")
+            thread.append(("assistant", "Facilities Request Assistant", text + saved["id"]))
             reset_chat_intake()
             save_employee_chat(api)
             st.rerun()
@@ -625,6 +626,9 @@ def chat_intake(api, composer, transcript, thread):
             thread.append(("assistant", "Facilities Request Assistant", "I discarded the draft. No ticket was submitted."))
             save_employee_chat(api)
             st.rerun()
+
+
+PANEL_RESULT_VIEWS = {"analytics_evidence", "worklist", "ticket_status_board", "contract_payments", "contract", "employee_status"}
 
 
 MANAGER_CHAT_VIEWS = {
@@ -641,23 +645,21 @@ MANAGER_CHAT_VIEWS = {
 def chat_page(api, role):
     if role == "employee":
         restore_employee_chat(api)
-    if role != "employee":
-        st.caption("FACILITIES DESK")
-        st.write("Ask in your own words. The panel shows the records or draft you’re working with.")
     selected = st.session_state.get("chat-ticket")
     active = st.session_state.get("threads", {}).get(selected, [])
     last = next((entry for entry in reversed(active) if entry[0] == "assistant"), None)
     collecting = role == "employee" and st.session_state.get("chat_intake_open")
     show_panel = not collecting and bool(
         selected or st.session_state.get("chat_switch_to") or
-        (last and len(last) > 4 and last[4] in ({"worklist", "ticket_status_board", "contract_payments", "contract", "employee_status"} | MANAGER_CHAT_VIEWS.keys())))
+        (last and len(last) > 4 and last[4] in (PANEL_RESULT_VIEWS | MANAGER_CHAT_VIEWS.keys())))
     if role == "manager" and last and len(last) > 5 and last[4] == "contract_inventory":
         opened = st.session_state.get("chat_inventory_pdf")
         show_panel = show_panel or bool(opened and any(doc["document_id"] == opened[0] for doc in last[5]))
+    show_panel = show_panel and not st.session_state.get("desk_panel_dismissed")
     with st.container(key="desk_workspace"):
         if show_panel:
             with st.container(key="desk_columns"):
-                conversation, panel = st.columns([1.55, 1.0], gap="medium")
+                conversation, panel = st.columns(2, gap="medium")
                 with conversation:
                     render_chat(api, role, panel)
         else:
@@ -684,7 +686,26 @@ def show_priority_badge(level):
 
 
 def render_context_panel(api, panel, selected, thread, role):
-    with panel, st.container(height=410, border=True, key="desk_panel"):
+    with panel, st.container(key="desk_stage"):
+        # A fresh result remounts the presentation, even while the right pane is open.
+        # Leave the key stable for scrolling, expanding evidence, and other local interactions.
+        opened_pdf = st.session_state.get("chat_inventory_pdf")
+        identity = (
+            st.session_state.get("desk_result_revision", 0),
+            selected["id"] if selected else None,
+            opened_pdf[0] if opened_pdf else None,
+        )
+        if st.session_state.get("desk_visible_result") != identity:
+            st.session_state["desk_visible_result"] = identity
+            st.session_state["desk_panel_serial"] = st.session_state.get("desk_panel_serial", 0) + 1
+        serial = st.session_state.get("desk_panel_serial", 0)
+        # Alternating animation names also covers browsers that reuse the same DOM element.
+        motion = "odd" if serial % 2 else "even"
+        content = st.container(height=410, border=True, key=f"desk_panel_{motion}_{serial}")
+    with content:
+        if st.button("Close results", key="desk_close_results"):
+            st.session_state["desk_panel_dismissed"] = True
+            st.rerun()
         st.caption("WORKSPACE · SAVED RECORDS")
         last = next((entry for entry in reversed(thread) if entry[0] == "assistant"), None)
         if role == "manager" and last and len(last) > 4 and last[4] in MANAGER_CHAT_VIEWS:
@@ -754,6 +775,42 @@ def render_context_panel(api, panel, selected, thread, role):
                         st.session_state["chat_switch_to"] = item["id"]
                         st.rerun()
             return
+        if role == "manager" and last and len(last) > 10 and last[4] == "analytics_evidence":
+            evidence = last[10]
+            st.subheader(evidence["subject"])
+            if evidence.get("end"):
+                st.caption((evidence.get("start") or "All recorded dates") + " through " + evidence["end"])
+            if "visit_count" in evidence:
+                st.markdown("**Verified service visits**")
+                if not evidence["visits"]:
+                    st.caption("No verified reports matched these filters.")
+                for row in evidence["visits"]:
+                    with st.expander(f'{row["date"]} | {row["id"]}'):
+                        st.text(row["scope"])
+                        if st.button("Open linked work order", key="analytics-visit-" + row["id"]):
+                            st.session_state["chat_switch_to"] = row["work_order"]
+                            st.rerun()
+                if evidence["visit_count"] > len(evidence["visits"]):
+                    st.caption("Showing the 24 latest matching reports.")
+            if "payment_count" in evidence:
+                st.markdown("**Recorded simulated payments**")
+                if not evidence["payments"]:
+                    st.caption("No simulated payments matched these filters.")
+                for row in evidence["payments"]:
+                    with st.expander(f'{row["date"]} | {row["id"]}'):
+                        st.text(money(row["cents"]))
+                        if st.button("Open linked work order", key="analytics-payment-" + row["id"]):
+                            st.session_state["chat_switch_to"] = row["work_order"]
+                            st.rerun()
+                if evidence["payment_count"] > len(evidence["payments"]):
+                    st.caption("Showing the 24 latest matching payments.")
+            if "agreement_count" in evidence:
+                st.markdown("**Agreements on file**")
+                for ident in evidence["agreements"]:
+                    st.text(ident)
+            if evidence.get("incomplete"):
+                st.caption("Some entries lack a verified link and are excluded.")
+            return
         if role == "manager" and last and len(last) > 8 and last[4] == "contract_payments":
             st.subheader("Contract payment status")
             st.caption("Demo invoices only. No real payments are made.")
@@ -776,6 +833,8 @@ def render_context_panel(api, panel, selected, thread, role):
                 st.caption("Ranked by urgency. Closed tickets are shown last.")
             if len(last) > 6 and last[6] is not None:
                 priorities = last[6]
+                if priorities:
+                    (ticket_overview if board else priority_overview)(priorities)
                 if not priorities:
                     st.caption("No tickets found." if board else "No actionable items found in the records checked.")
                 for index, item in enumerate(priorities, 1):
@@ -786,6 +845,8 @@ def render_context_panel(api, panel, selected, thread, role):
                         st.markdown("**" + ident + "**")
                         st.text(item["title"])
                         st.caption(item["location"])
+                        if item.get("possible_shared_fault"):
+                            st.caption("Possible shared fault. Compare: " + ", ".join(item["possible_shared_fault"]))
                         if item.get("status"):
                             status = item["status"]
                             st.text("Status: " + TICKET_STATUS.get(status, status.replace("_", " ").capitalize()))
@@ -879,8 +940,6 @@ def render_context_panel(api, panel, selected, thread, role):
 
 
 def render_chat(api, role, panel):
-    if role != "employee":
-        st.caption("Start here: ask a question or describe a facilities issue.")
     tickets = api.tickets()
     lookup = {row["id"]: row for row in tickets}
     pending = st.session_state.pop("chat_switch_to", None)
@@ -893,8 +952,9 @@ def render_chat(api, role, panel):
     key = ticket_id
     threads = st.session_state.setdefault("threads", {})
     thread = threads.setdefault(key, [])
-    transcript = st.container(height=340, border=True, key="chat_transcript", autoscroll=True)
-    composer = st.container(key="desk_composer")
+    with st.container(border=True, key="desk_chat_shell"):
+        transcript = st.container(height=340, border=False, key="chat_transcript", autoscroll=True)
+        composer = st.container(key="desk_composer")
     with transcript:
         if role == "employee" and st.session_state.get("chat_memory_restored") and key is None:
             st.caption("Recent chat restored. Any draft is still unsent; reattach photos if needed.")
@@ -951,6 +1011,7 @@ def render_chat(api, role, panel):
     with composer:
         message = st.chat_input("Ask a question or describe an issue", max_chars=500)
     if message:
+        st.session_state.pop("desk_panel_dismissed", None)
         # Exact commands only: Gemini output never enters the decision path.
         command = re.fullmatch(
             r"(?:please\s+)?(approve|reject|hold|flag|clear(?: the)? hold)"
@@ -985,7 +1046,10 @@ def render_chat(api, role, panel):
                 with st.spinner("Checking the records with the specialist...", show_time=True):
                     visible = [{"speaker":row[0], "text":(row[2].rsplit("\n\n", 1)[0] if row[1] else row[2])[:1000]}
                                for row in thread[-20:] if row[0] in {"user","assistant"} and row[2].strip()]
-                    result = api.ask(ticket_id, message, specialty, True, history, conversation=visible)
+                    recent = next((row for row in reversed(thread) if row[0] == "assistant"), ())
+                    pending = recent[9] if role == "manager" and len(recent) > 9 else None
+                    result = api.ask(ticket_id, message, specialty, True, history, conversation=visible,
+                                     **({"analytics_context": pending} if pending else {}))
         if role == "employee" and (result.get("start_intake") or result.get("draft")):
             if result.get("start_intake"):
                 st.session_state.pop("chat_ticket_draft", None)
@@ -1028,7 +1092,12 @@ def render_chat(api, role, panel):
                                                    result["reply"] + "\n\n" + source, result.get("evidence", []),
                                                    result.get("workspace_view"), result.get("contracts", []),
                                                    result.get("priorities"), result.get("ticket_choices", []),
-                                                   result.get("payment_contracts", []))])[-30:]
+                                                   result.get("payment_contracts", []),
+                                                   result.get("analytics_context"),
+                                                   result.get("analytics_evidence"))])[-30:]
+        if (result.get("workspace_view") in (PANEL_RESULT_VIEWS | MANAGER_CHAT_VIEWS.keys() | {"contract_inventory"})
+                or context in lookup):
+            st.session_state["desk_result_revision"] = st.session_state.get("desk_result_revision", 0) + 1
         if role == "employee" and key is None:
             save_employee_chat(api)
         st.rerun()
@@ -1090,9 +1159,6 @@ def main():
         except APIError as exc:
             st.error(str(exc))
         return
-    with st.container(key="app_hero"):
-        st.title("Facilities Assistant")
-        st.write("Classroom demo · Fictional records only")
     try:
         identity = client.identity()
         role, username = identity["role"], identity.get("username")
@@ -1100,6 +1166,16 @@ def main():
             clear_session(client)
             st.error("The backend did not return a supported role.")
             return
+        role_label = {"manager":"Manager","employee":"Employee","admin":"Access Administrator"}[role]
+        if role == "manager" and username == "manager-2":
+            role_label = "Assistant Manager"
+        if role == "employee":
+            role_label = {"employee-a":"Employee A","employee-b":"Employee B","employee-c":"Employee C"}.get(
+                username, role_label)
+        with st.container(key="app_hero"):
+            st.html('<div class="facilities-brand"><div class="facilities-brand-title">'
+                    '<h1>Facilities Assistant</h1><p>Fictional records only</p></div>'
+                    f'<span class="facilities-role">{role_label}</span></div>')
         if st.sidebar.button("Sign out"):
             try:
                 client.sign_out()
@@ -1141,9 +1217,6 @@ def main():
                 st.subheader("Vendor login access")
                 st.table(access["vendor_logins"])
             return
-        st.header("Talk to your assistant")
-        if username:
-            st.text(f"Signed in as {username} ({role.title()})")
         if notice := st.session_state.pop("notice", None):
             st.success(notice)
         st.session_state.pop("next_page", None)

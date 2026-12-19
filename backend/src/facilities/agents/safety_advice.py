@@ -8,7 +8,7 @@ _HAZARDOUS_TASK = re.compile(r"\b(?:gas (?:line|pipe)|chemical spill|exposed wir
 _SELF_SERVICE = re.compile(
     r"\b(?:myself|on my own|know how to (?:fix|repair)|"
     r"(?:can|could|should|may) (?:i|we)\s+(?:just\s+)?(?:fix|repair|replace|open|reset|touch|use|handle)|"
-    r"is it safe to|am i (?:allowed|authorized|qualified)|should i (?:try|keep using))\b", re.I)
+    r"is it (?:safe|ok(?:ay)?|all right) to|am i (?:allowed|authorized|qualified)|should i (?:try|keep using))\b", re.I)
 
 
 def risky_self_service(message):

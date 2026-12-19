@@ -114,12 +114,13 @@ class APIClient:
         return self._call("GET", "/portal/api/tickets/" + _segment(ticket_id) + "/photo",
                           params={"content": content})["photo"]
 
-    def ask(self, ticket_id, message, specialty, use_gemini, history, conversation_only=False, *, conversation=()):
+    def ask(self, ticket_id, message, specialty, use_gemini, history, conversation_only=False, *, conversation=(), analytics_context=None):
         path = "/portal/api/chat" if ticket_id is None else "/portal/api/tickets/" + _segment(ticket_id) + "/chat"
         return self._call("POST", path, payload=dict(
             message=message, specialty=specialty, use_gemini=use_gemini, history=history,
             **({"conversation_only": True} if conversation_only else {}),
-            **({"conversation": conversation} if conversation else {})))
+            **({"conversation": conversation} if conversation else {}),
+            **({"analytics_context": analytics_context} if analytics_context else {})))
 
     def ticket_decision(self, ticket_id, action, revision, reason):
         return self._call("POST", "/portal/api/tickets/" + _segment(ticket_id) + "/decision",

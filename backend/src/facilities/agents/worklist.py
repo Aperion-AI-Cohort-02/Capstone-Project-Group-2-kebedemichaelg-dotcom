@@ -1,4 +1,5 @@
 """Role-scoped daily queue brief. Priorities are fixed from records, not model output."""
+from collections import defaultdict
 from decimal import Decimal, InvalidOperation
 from .advisor_chat import SENSITIVE
 from .ticket_priority import CLOSED_STATUSES, SAFETY_ACTION, SAFETY_EVIDENCE, hazard_signal, urgency
@@ -28,7 +29,22 @@ def variance_label(raw):
         return ""
 
 
+def possible_shared_faults(rows):
+    groups = defaultdict(list)
+    for row in rows:
+        if row["status"] in CLOSED_STATUSES | {"completed", "canceled", "cancelled"}:
+            continue
+        text = " ".join(str(row.get("description") or "").casefold().split())
+        location, category, owner = (row.get(k) for k in ("location", "category", "owner"))
+        if text and not SENSITIVE.search(text) and location and category and owner:
+            groups[(location, category, text)].append((row["id"], owner))
+    return {ticket: sorted(other for other, other_owner in group if other_owner != owner)
+            for group in groups.values() if len({owner for _, owner in group}) > 1
+            for ticket, owner in group}
+
+
 def manager_worklist(rows, review_for, *, include_all=False):
+    related = possible_shared_faults(rows)
     candidates, partial = [], False
     for row in rows:
         ident, status = row["id"], row["status"]
@@ -92,7 +108,8 @@ def manager_worklist(rows, review_for, *, include_all=False):
         {"work_order": ident, "priority": label, "status": status, "location": place,
          "title": headline, "urgency": ("urgent" if rank == 0 else "attention" if rank <= 30
                                        else "none" if rank == 90 else "routine"),
-         "next_action": step, "evidence": [{"specialist": specialist, "value": value}
+         "next_action": step, "possible_shared_fault": related.get(ident, []),
+         "evidence": [{"specialist": specialist, "value": value}
                                           for specialist, value in sources]}
         for rank, ident, label, place, headline, step, sources, status in chosen
     ]
@@ -108,6 +125,8 @@ def manager_worklist(rows, review_for, *, include_all=False):
                  "I put the first priority beside our chat.")
     if chosen and chosen[0][0] == 0:
         reply += " Start with the reported safety risk."
+    if any(item["possible_shared_fault"] for item in priorities):
+        reply += " I flagged matching reports from different employees for review. Nothing was linked."
     if partial:
         reply += " Some supporting reviews were unavailable."
     return {"agent": "Facilities Coordinator", "source": "records",

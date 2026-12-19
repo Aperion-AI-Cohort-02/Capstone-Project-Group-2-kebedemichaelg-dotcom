@@ -158,7 +158,36 @@ _REVIEW_BY_NAME = {title.casefold(): key for key, title in MANAGER_REVIEW_VIEWS.
 _REVIEW_BY_NAME["dashboard"] = "review_dashboard"
 
 
+_SCOPE_CHANGE = re.compile(
+    r"\b(?:extra|additional|expanded|changed|revised|new)\s+(?:(?:repair|service|vendor)\s+)?(?:work|scope|quote|costs?|charges?|services?|repairs?)\b|"
+    r"\b(?:outside|beyond|exceed(?:s|ing|ed)?)\s+(?:(?:the|an?|our|current|already)\s+){0,3}(?:approved|authori[sz]ed)\b",
+    re.I,
+)
+_SCOPE_APPROVAL = re.compile(r"\b(?:approv\w*|authori[sz]\w*|sign\s*off|signoff|permission|clearance)\b", re.I)
+_SCOPE_ACTION = re.compile(r"\b(?:start|begin|proceed|continue|perform|carry out|go ahead|take on|before|without|until|need)\b", re.I)
+_REPORTED_ROOM = re.compile(r"\b(?:room|suite)\s+[0-9]+[a-z]?\b", re.I)
+
+
+def wants_work_scope_guidance(message):
+    """Recognize a question about approval for a changed scope, not an action request."""
+    return bool(_SCOPE_CHANGE.search(message) and _SCOPE_APPROVAL.search(message)
+                and _SCOPE_ACTION.search(message))
+
+
+def has_reported_room(message):
+    return bool(_REPORTED_ROOM.search(message))
+
+
+_DASHBOARD_REQUEST = re.compile(
+    r"^\s*(?:please\s+)?(?:(?:can|could|would) you\s+)?"
+    r"(?:open|show(?: me)?|bring up|pull up|display|give me|provide(?: me)?(?: with)?)\s+"
+    r"(?:(?:the|my|our)\s+)?(?:(?:manager(?:['’]s)?|facilities|operations)\s+)?"
+    r"(?:dashboard|operations summary)(?:\s+please)?[.!?]?\s*$", re.I)
+
+
 def explicit_review_view(message):
+    if _DASHBOARD_REQUEST.fullmatch(message):
+        return "review_dashboard"
     match = _EXPLICIT_REVIEW.fullmatch(message)
     return _REVIEW_BY_NAME[match.group(1).casefold()] if match else None
 
@@ -173,7 +202,7 @@ def wants_contract_inventory(message):
     return bool(_CONTRACT_INVENTORY.search(message))
 
 
-_MANAGER_INTENTS = {"contract_payments", "ticket_status_board", "spending_report", "maintenance", "contract", "invoice", "worklist", "vendor", "safety_advice", "contract_inventory"} | set(MANAGER_REVIEW_VIEWS)
+_MANAGER_INTENTS = {"vendor_activity", "contract_payments", "ticket_status_board", "spending_report", "maintenance", "contract", "invoice", "worklist", "vendor", "safety_advice", "contract_inventory"} | set(MANAGER_REVIEW_VIEWS)
 
 
 def _interpret_intent(prompt_name, allowed, message, history=(), *, on_reply=None, conversation=()):

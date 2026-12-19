@@ -38,6 +38,51 @@ _PERIOD = re.compile(
 _PROMPT = "What date range should I use"
 
 
+_FORECAST_MEASURE = re.compile(r"\b(?:spend(?:ing)?|costs?|budget|expenses?|payments?|expenditures?)\b", re.I)
+_FORECAST_REQUEST = re.compile(
+    r"\b(?:forecast\w*|project(?:ed|ion|ions|ing)?|predict\w*|estimate\w*)\b|"
+    r"\b(?:how much|what)\b.{0,48}\b(?:will|expect|likely)\b",
+    re.I,
+)
+_FORECAST_PERIOD = re.compile(
+    r"\b(?:next|coming|upcoming|future)\s+(?:(?:fiscal|calendar|\d+)\s+)?(?:year|quarter|month|months|years)\b|"
+    r"\b(?:history|historical|prior years?|future|forecast|projections?|projected)\b",
+    re.I,
+)
+
+
+_COST_CLASS = re.compile(r"\b(?:cap[ -]?ex|op[ -]?ex|capital (?:expenditure|expense)|operating (?:expenditure|expense))\b", re.I)
+_CLASSIFY = re.compile(
+    r"\b(?:classif\w*|categori[sz]\w*|code this|charge this|which (?:cost|budget) category)\b|"
+    r"\b(?:should|would|does|is)\b.{0,85}\b(?:this|that|it|invoice|cost|repair|replacement)\b", re.I)
+
+
+def wants_cost_class_guidance(text):
+    """Distinguish how to classify a cost from totals by class."""
+    return bool(not _SNAPSHOT.search(text) and _COST_CLASS.search(text) and _CLASSIFY.search(text))
+
+
+def answer_cost_class_guidance():
+    return _answer("I wouldn’t choose a budget category from that description alone. "
+                   "Ask Finance to review the itemized invoice and approved scope against your capitalization policy. "
+                   "Hold off on posting until they confirm CapEx or OpEx. I haven’t changed any records.",
+                   LookupOutcome.CLARIFY)
+
+
+def wants_spending_forecast(text):
+    """Keep runnable forecasts distinct from paid totals, worksheet views and job estimates."""
+    return bool(not single_record(text) and not _SNAPSHOT.search(text)
+                and _FORECAST_MEASURE.search(text) and _FORECAST_REQUEST.search(text)
+                and _FORECAST_PERIOD.search(text))
+
+
+def answer_spending_forecast():
+    return _answer("I can't give a reliable spending forecast from the available records. The demo "
+                   "doesn't calculate forecasts from payment history. A defensible estimate would need "
+                   "dated spending and known future commitments. The budget snapshot contains sample figures, "
+                   "not a forecast calculated from those payments.", LookupOutcome.MISSING)
+
+
 def single_record(text):
     return bool(_SINGLE.search(text))
 

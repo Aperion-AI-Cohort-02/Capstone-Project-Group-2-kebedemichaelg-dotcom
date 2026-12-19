@@ -125,7 +125,15 @@ def run():
 
                     approved = ledger_decision(good, "approve", work=True)
                     assert approved["status"] == "approved" and totals()["paid_total_cents"] == 0
+                    from backend.src.facilities.reporting.metrics import summarize
+                    before_payment = summarize([])
+                    assert before_payment["approved_unpaid_cents"] == 60000, before_payment
+                    assert before_payment["simulated_paid_cents"] == 0, before_payment
                     paid = ledger_decision(approved, "simulate_paid")
+                    after_payment = summarize([])
+                    assert after_payment["approved_unpaid_cents"] == 0, after_payment
+                    assert after_payment["simulated_paid_cents"] == 60000, after_payment
+                    assert after_payment["budget"] == before_payment["budget"], after_payment
                     assert paid["status"] == "simulated_paid" and paid["paid_at"]
                     ledger_decision(approved, "simulate_paid", status=409)
                     assert import_review(CORRECTED)["id"] == paid["id"]

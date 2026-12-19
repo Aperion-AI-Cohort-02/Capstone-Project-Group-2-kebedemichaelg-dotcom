@@ -38,7 +38,7 @@ class FakeAPI:
 
     def metrics(self):
         return {"open_tickets":1, "awaiting_approval":1, "invoices_on_hold":0,
-                "simulated_paid_cents":0, "budget":{"actual_cents":None}}
+                "simulated_paid_cents":0, "approved_unpaid_cents":60000, "budget":{"actual_cents":None}}
 
     def catalog(self):
         return {"buildings":{"a":{"label":"A","issues":{"hvac":{"r1":"Room 1"}}}},
@@ -53,7 +53,7 @@ class FakeAPI:
 
     def ask(self, ticket_id, message, specialty, use_gemini, history, conversation_only=False, *, conversation=()):
         self.chats.append((ticket_id, message, specialty, use_gemini, history))
-        if self.role == "manager" and message == "Open dashboard":
+        if self.role == "manager" and message in {"Open dashboard", "Provide me dashboard"}:
             return {"agent":"Facilities Assistant","reply":"I opened the operations summary.",
                     "source":"records","workspace_view":"review_dashboard"}
 
@@ -113,10 +113,25 @@ class FrontendTest(unittest.TestCase):
                 at.session_state["next_page"] = "Specialist chat"
                 at.run()
                 self.assertFalse(at.exception)
-                visible = [x.value for x in at.text]
-                self.assertIn(f"Signed in as {username} (Employee)", visible)
+                brand, = [x.value for x in at.get("html") if '<div class="facilities-brand">' in x.value]
+                self.assertIn(f'Employee {username[-1].upper()}</span>', brand)
+                self.assertNotIn(f'Employee {other[-1].upper()}</span>', brand)
                 self.assertEqual([button.label for button in at.sidebar.button], ["Sign out"])
-                self.assertFalse(any(other in line for line in visible))
+
+    def test_manager_header_has_one_title_and_short_identity(self):
+        for username, label in (("manager", "Manager"), ("manager-2", "Assistant Manager")):
+            with self.subTest(username=username):
+                at, api = self.app("manager")
+                api.username = username
+                at.run()
+                self.assertFalse(at.exception)
+                brand, = [x.value for x in at.get("html") if '<div class="facilities-brand">' in x.value]
+                self.assertIn("<h1>Facilities Assistant</h1>", brand)
+                self.assertIn(f'>{label}</span>', brand)
+                self.assertFalse(any("Talk to your assistant" in node.value for node in at.header))
+                self.assertFalse(any("Signed in as" in node.value for node in at.text))
+                self.assertFalse(any(node.value == "**Chat**" for node in at.markdown))
+                self.assertTrue(at.chat_input)
 
     def test_employee_resumes_draft_without_model_or_submission(self):
         api = FakeAPI("employee")
@@ -166,10 +181,85 @@ class FrontendTest(unittest.TestCase):
         at.run()
         self.assertEqual(len(api.posts), 1)
 
+    def test_manager_dashboard_separates_operations_payments_and_budget(self):
+        at, _ = self.app("manager")
+        at.chat_input[0].set_value("Provide me dashboard").run()
+        rendered = "\n".join(x.value for x in at.get("html"))
+        self.assertIn("1 open", rendered)
+        self.assertIn("Awaiting approval</span><strong>1 <small>(100%)", rendered)
+        self.assertIn("Paid this month (simulated)</span><strong>$0.00", rendered)
+        self.assertIn("Approved, not yet paid</span><strong>$600.00", rendered)
+        self.assertTrue(any(c.value == "No budget snapshot is available." for c in at.caption))
+        self.assertFalse(at.metric)
+        self.assertTrue(at.chat_input)
+        self.assertFalse(at.exception)
+
+    def test_dashboard_replaces_previous_results_and_replays_shared_landing(self):
+        at, api = self.app("manager")
+        original = api.ask
+        def ask(ticket_id, message, *args, **kwargs):
+            if message == "Show me all ticket statuses.":
+                return {"agent":"Facilities Coordinator", "source":"records", "reply":"Here are the ticket statuses.",
+                        "workspace_view":"ticket_status_board", "priorities":[
+                            {"work_order":"WO-DEMO-1", "priority":"Safety risk", "location":"Building A",
+                             "title":"Electrical issue", "status":"new_request", "urgency":"urgent",
+                             "next_action":"Verify safely.", "evidence":[]}]}
+            if message == "provide me the dashboard about about over all aspect of facility activities":
+                message = "Open dashboard"
+            return original(ticket_id, message, *args, **kwargs)
+        api.ask = ask
+        api.metrics = lambda: {"open_tickets":13, "awaiting_approval":9, "invoices_on_hold":1,
+                                "simulated_paid_cents":0, "budget":{"actual_cents":262000,
+                                "committed_cents":280000,"forecast_cents":700000}}
+        at.chat_input[0].set_value("Show me all ticket statuses.").run()
+        first = at.session_state["desk_panel_serial"]
+        self.assertTrue(any("1 tickets by status" in x.value for x in at.get("html")))
+        at.chat_input[0].set_value("provide me the dashboard about about over all aspect of facility activities").run()
+        self.assertFalse(at.exception)
+        self.assertEqual(at.session_state["desk_panel_serial"], first + 1)
+        rendered = "\n".join(x.value for x in at.get("html"))
+        self.assertIn("Open work queue", rendered)
+        self.assertIn("all open tickets, not percent complete", rendered)
+        self.assertIn("Awaiting approval</span><strong>9 <small>(69%)", rendered)
+        self.assertIn("Other open tickets</span><strong>4 <small>(31%)", rendered)
+        self.assertIn("Budget snapshot", rendered)
+        self.assertIn("<span>$0</span><span>$4,000</span><span>$8,000</span>", rendered)
+        self.assertEqual(rendered.count("$2,620.00"), 1)
+        self.assertEqual(rendered.count("$2,800.00"), 1)
+        self.assertFalse(at.metric)
+        self.assertNotIn("1 tickets by status", rendered)
+        at.run()
+        self.assertEqual(at.session_state["desk_panel_serial"], first + 1)
+        self.assertEqual(api.decisions, [])
+
+    def test_analytics_date_keeps_scope_and_opens_supporting_report(self):
+        at, api = self.app("manager")
+        scope = {"metric":"visits","scope":"DEMO-MECHANICAL","period":None}
+        def ask(*args, **kwargs):
+            if args[1] == "year 2026":
+                self.assertEqual(kwargs["analytics_context"], scope)
+                return {"agent":"Facilities Analytics","source":"records","reply":"Three verified visits.",
+                        "workspace_view":"analytics_evidence","analytics_context":scope,
+                        "analytics_evidence":{"subject":"Cedar Peak Mechanical","metric":"visits",
+                                              "start":"2026-01-01","end":"2026-12-31","visit_count":3,
+                                              "visits":[{"id":"REPORT-ONE","date":"2026-07-16","work_order":"WO-DEMO-1",
+                                                         "scope":"Fictional service"}]}}
+            return {"agent":"Facilities Analytics","source":"records","reply":"What period?",
+                    "analytics_context":scope}
+        api.ask = ask
+        at.chat_input[0].set_value("How many services did this vendor provide?").run()
+        self.assertFalse(at.subheader)
+        at.chat_input[0].set_value("year 2026").run()
+        self.assertTrue(any(h.value=="Cedar Peak Mechanical" for h in at.subheader))
+        self.assertTrue(any("2026-07-16 | REPORT-ONE" in e.label for e in at.expander))
+        self.click(at, "Open linked work order")
+        self.assertEqual(at.session_state["chat-ticket"],"WO-DEMO-1")
+        self.assertEqual(api.decisions,[])
+
     def test_manager_chat_command_prepares_inline_until_human_confirmation(self):
         at, api = self.app("manager")
         self.navigate(at, "Dashboard")
-        self.assertEqual(at.metric[0].value, "1")
+        self.assertTrue(any("1 open" in x.value for x in at.get("html")))
         self.navigate(at, "Specialist chat")
         self.select_chat_ticket(at, "WO-DEMO-1")
         at.chat_input[0].set_value("Please hold this ticket").run()
@@ -569,7 +659,16 @@ class FrontendTest(unittest.TestCase):
         self.assertEqual(sum(t.value=="Electrical hazard example" for t in at.text),1)
         self.assertEqual(sum(t.value=="Replaced valve example" for t in at.text),1)
         self.assertTrue(any(t.value=="Status: Closed" for t in at.text))
+        summaries = [node.value for node in at.get("html") if "tickets by status" in node.value]
+        self.assertEqual(len(summaries), 1)
+        self.assertIn("2 tickets by status", summaries[0])
+        self.assertIn("Urgent open", summaries[0])
+        self.assertIn("Closed / rejected", summaries[0])
+        next(button for button in at.button if button.key == "desk_close_results").click().run()
+        self.assertFalse(any(h.value == "All ticket statuses" for h in at.subheader))
         self.assertTrue(at.chat_input)
+        at.chat_input[0].set_value("Show all ticket statuses").run()
+        self.assertTrue(any(h.value == "All ticket statuses" for h in at.subheader))
         self.assertEqual(api.decisions, [])
 
     def test_contract_payment_status_keeps_invoice_details_in_panel(self):

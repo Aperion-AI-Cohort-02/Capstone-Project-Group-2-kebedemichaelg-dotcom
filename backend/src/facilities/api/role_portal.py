@@ -95,6 +95,13 @@ class ServiceReportVerification(BaseModel):
     report_id: str = Field(pattern=r"^SR-[A-F0-9]{16}$")
 
 
+class AnalyticsContext(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    metric: Literal["visits", "payments", "agreements", "history"]
+    scope: str = Field(min_length=1, max_length=80)
+    period: str | None = Field(default=None, max_length=45)
+
+
 class AdvisorChatMessage(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     message: str = Field(min_length=1, max_length=500)
@@ -103,10 +110,12 @@ class AdvisorChatMessage(BaseModel):
     history: list[Annotated[str, Field(min_length=1, max_length=500)]] = Field(default_factory=list)
     conversation_only: bool = False
     conversation: list[ChatMemoryTurn] = Field(default_factory=list, max_length=20)
+    analytics_context: AnalyticsContext | None = None
 
 
 def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_details=None, review_decision=None, preview_page=None, service_transport=None):
     router = APIRouter(prefix="/portal")
+    submission_lock = Lock()
     basic = HTTPBasic(auto_error=False)
 
     session_cookie = ("facilities_room204_preview_session" if preview_page is not None else
@@ -536,10 +545,12 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
         if service_transport is not None:
             from ..agents.chat_coordinator import (MANAGER_REVIEW_VIEWS, employee_chat_intent,
                                                    explicit_review_view, interpret_manager_intent,
-                                                   ticket_references, wants_all_ticket_status,
-                                                   wants_contract_inventory, wants_worklist)
-            from ..reporting.spending import (answer_spending, followup_scope, report_category,
-                                              single_record, wants_spending_report)
+                                                   has_reported_room, ticket_references, wants_all_ticket_status,
+                                                   wants_contract_inventory, wants_work_scope_guidance, wants_worklist)
+            from ..reporting.spending import (answer_cost_class_guidance, answer_spending, answer_spending_forecast,
+                                              followup_scope, report_category, single_record, wants_cost_class_guidance,
+                                              wants_spending_forecast, wants_spending_report)
+            from ..reporting.vendor_activity import answer_vendor_query, vendor_query
             refs = ticket_references(values.message)
             if len(refs) > 1:
                 return JSONResponse({"agent":"Facilities Assistant","source":"records",
@@ -567,9 +578,49 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
                     manager_intent = interpret_manager_intent(
                         values.message, history, on_reply=accept_reply,
                         conversation=() if explicit and ticket_id != current else visible_conversation)
-                    if manager_intent == "safety_advice" or risky_self_service(values.message):
-                        return JSONResponse(safety_advice(values.message),headers=NO_STORE)
-                    if (manager_intent == "conversation" and not explicit and not aggregate_spend and not all_status and not payment_status
+                from ..agents.ticket_priority import urgency
+                if risky_self_service(values.message) or urgency("new_request", values.message) == "urgent":
+                    return JSONResponse(safety_advice(values.message), headers=NO_STORE)
+                if safe_spend and wants_work_scope_guidance(values.message):
+                    return JSONResponse({"agent":"Maintenance & Inspections", "source":"records",
+                        "reply":"Keep the vendor within the approved scope. Don't start the extra work until "
+                                "an authorized manager reviews and explicitly approves the revised scope and quote. "
+                                "An earlier approval doesn't cover the change. Nothing was authorized here."}, headers=NO_STORE)
+                if safe_spend and wants_cost_class_guidance(values.message):
+                    return JSONResponse(answer_cost_class_guidance(), headers=NO_STORE)
+                if not explicit and safe_spend and wants_spending_forecast(values.message):
+                    return JSONResponse(answer_spending_forecast(), headers=NO_STORE)
+                # A clear request for the dashboard must not become a model-selected invoice or ticket view.
+                if not explicit and safe_spend and explicit_review_view(values.message) == "review_dashboard":
+                    import json
+                    totals = json.loads(manager_metrics(user).body)
+                    return JSONResponse({
+                        "agent":"Facilities Assistant", "source":"records", "workspace_view":"review_dashboard",
+                        "reply":(f"Your dashboard shows {totals['open_tickets']} open tickets, "
+                                 f"{totals['awaiting_approval']} awaiting manager approval, and "
+                                 f"{totals['invoices_on_hold']} invoices on hold. "
+                                 "The side panel separates work, payments, and the fictional budget snapshot."),
+                    }, headers=NO_STORE)
+                if manager_intent == "safety_advice":
+                    return JSONResponse(safety_advice(values.message), headers=NO_STORE)
+                if not explicit and safe_spend:
+                    pending = values.analytics_context.model_dump() if values.analytics_context else None
+                    request = vendor_query(values.message, visible_conversation,
+                                           model_requested=manager_intent == "vendor_activity", pending=pending)
+                    if request:
+                        import json
+                        def authorized_vendor_links():
+                            rows = json.loads(list_tickets(user).body)["tickets"]
+                            return {row["id"]: (graph.get_state({"configurable": {"thread_id": row["id"]}})
+                                    .values.get("contract_service_id"), row["category"]) for row in rows}
+                        contracts = json.loads(planned_contract_rows(user).body)["contracts"]
+                        from ..agents.tool_presentation import present
+                        verified = answer_vendor_query(request, contracts, authorized_vendor_links)
+                        return JSONResponse(present(verified, kind="analytics_" + request[0],
+                                                    use_gemini=values.use_gemini),
+                                            headers=NO_STORE)
+                if manager_intent == "conversation":
+                    if (not explicit and not aggregate_spend and not all_status and not payment_status
                             and not explicit_review_view(values.message) and not wants_contract_inventory(values.message)):
                         return conversational_reply()
                 if not explicit and safe_spend and (payment_status or manager_intent == "contract_payments"):
@@ -640,7 +691,7 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
                                          kind="contract_lookup", use_gemini=values.use_gemini)
                         return JSONResponse(result, headers=NO_STORE)
             if user[1] == "employee":
-                if (aggregate_spend or payment_status) and safe_spend:
+                if (aggregate_spend or payment_status or vendor_query(values.message, visible_conversation)) and safe_spend:
                     return JSONResponse({"agent":"Facilities Request Assistant","source":"records",
                                          "model_status":"role_restricted",
                                          "reply":"I can't share Facilities spending records from an employee account."},
@@ -650,7 +701,7 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
                                          "model_status":"role_restricted",
                                          "reply":"I can't share the contract library from an employee account. If you need a specific agreement, ask Facilities."},
                                         headers=NO_STORE)
-                from ..agents.action_boundary import employee_action_reply, employee_restricted_action
+                from ..agents.action_boundary import employee_action_reply, employee_close_request, employee_restricted_action
                 action = employee_restricted_action(values.message, values.history)
                 from ..agents.employee_status import answer_status
                 intent = employee_chat_intent(
@@ -679,6 +730,17 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
                 if intent == "conversation" and not explicit and (
                         proposed_reply[0][0] == "clarify" or _route(values.message) is None):
                     return conversational_reply()
+                if ticket_id and safe_spend and employee_close_request(values.message):
+                    ticket = portal_record(ticket_id, user)
+                    from ..agents.ticket_priority import CLOSED_STATUSES
+                    closed = ticket["status"] in CLOSED_STATUSES
+                    reply = ("That request is recorded as closed. If the issue is still happening, "
+                             "tell Facilities it needs another look. I haven’t changed the ticket."
+                             if closed else
+                             "If the issue is still happening, keep the ticket open. Facilities should verify "
+                             "that it’s fixed before closing it. I haven’t changed the ticket.")
+                    return JSONResponse({"agent":"Facilities Request Assistant","source":"records","reply":reply},
+                                        headers=NO_STORE)
                 if intent in {"status", "verify_resolution"}:
                     verify = intent == "verify_resolution"
                     if ticket_id:
@@ -696,19 +758,21 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
                         body = body.partition("\n")[0]
                     status_reply = present(status_reply, kind="ticket_status", use_gemini=values.use_gemini, body=body)
                     return JSONResponse(status_reply, headers=NO_STORE)
-                if intent == "intake":
-                    return JSONResponse({"agent":"Facilities Request Assistant","source":"records",
-                                         "start_intake":True,
-                                         "reply":"Sure, I can help you report it right here. What's going on?"},
-                                        headers=NO_STORE)
-                if intent == "report" and not values.conversation_only:
+                if not values.conversation_only and (intent == "report" or (
+                        intent == "intake" and has_reported_room(values.message))):
                     draft_response = draft_ticket(FacilityDraftMessage(
                         message=values.message,use_gemini=values.use_gemini),user)
                     import json
                     draft = json.loads(draft_response.body)
+                    reply = ("Which building is this in? I have the room but won't guess the building."
+                             if draft.get("room_already_reported") else
+                             "I started a draft. Let's fill in what's missing.")
                     return JSONResponse({"agent":"Facilities Request Assistant","source":"records","draft":draft,
-                                         "reply":"I started a draft. Let's fill in what's missing."},
-                                        headers=NO_STORE)
+                                         "reply":reply},headers=NO_STORE)
+                if intent == "intake":
+                    return JSONResponse({"agent":"Facilities Request Assistant","source":"records",
+                                         "start_intake":True,
+                                         "reply":"Sure, I can help you report it right here. What's going on?"},headers=NO_STORE)
         ticket = portal_record(ticket_id,user) if ticket_id else {}
         review = review_details(ticket_id) if ticket_id and user[1] == "manager" and review_details else None
         result = answer(ticket,user[1],values.message,values.specialty,review,
@@ -959,28 +1023,58 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
         if matches and values.category not in matches and not outside_scope:
             raise HTTPException(422, "The description does not match that category. Choose the closest Facilities category.")
         needs_review = outside_scope or not matches
-        ticket_id = PORTAL_PREFIX + uuid4().hex[:16].upper()
+        photo = None
         if values.photo_base64 is not None:
             if service_transport is None:
                 raise HTTPException(422, "Photo attachments are available only in the split demo.")
-            from ..db.ticket_photos import normalize, save
+            from ..db.ticket_photos import normalize
             try:
                 photo = normalize(values.photo_base64)
-                save(ticket_id, photo)
             except ValueError as exc:
                 raise HTTPException(422, str(exc)) from None
-            except sqlite3.Error:
-                raise HTTPException(503, "The photo could not be saved; the ticket was not submitted.") from None
-        graph.invoke(
-            {
-                "work_order_id": ticket_id, "employee_request": description,
-                "portal_owner": user[0], "facility_category": values.category,
-                "facility_location": location, "portal_scope_review": needs_review,
-                "facility_building": values.building, "facility_asset_id": values.location_id,
-            },
-            {"configurable": {"thread_id": ticket_id}},
-        )
-        return JSONResponse(portal_record(ticket_id, user), status_code=201, headers=NO_STORE)
+        photo_hash = sha256(photo).hexdigest() if photo is not None else None
+        from ..agents.ticket_priority import CLOSED_STATUSES
+        import json
+
+        # Layout B runs a single worker. Serialize the lookup and insert so
+        # simultaneous retries in that worker cannot create a second work order.
+        with submission_lock:
+            for row in json.loads(list_tickets(user).body)["tickets"]:
+                if (row["status"] in CLOSED_STATUSES or row["status"] in {"completed", "canceled", "cancelled"}
+                        or row["location"] != location or row["category"] != values.category
+                        or " ".join(row["description"].split()) != " ".join(description.split())):
+                    continue
+                state = graph.get_state({"configurable": {"thread_id": row["id"]}}).values
+                if (state.get("portal_owner") != user[0] or state.get("facility_building") != values.building
+                        or state.get("facility_asset_id") != values.location_id):
+                    continue
+                previous_photo = None
+                if service_transport is not None:
+                    from ..db.ticket_photos import read
+                    try:
+                        previous_photo = read(row["id"], False)
+                    except sqlite3.Error:
+                        raise HTTPException(503, "I couldn't check whether this request was already saved. Try again shortly.") from None
+                if (previous_photo or {}).get("sha256") == photo_hash:
+                    return JSONResponse({**portal_record(row["id"], user), "already_submitted": True},
+                                        status_code=200, headers=NO_STORE)
+            ticket_id = PORTAL_PREFIX + uuid4().hex[:16].upper()
+            if photo is not None:
+                from ..db.ticket_photos import save
+                try:
+                    save(ticket_id, photo)
+                except sqlite3.Error:
+                    raise HTTPException(503, "The photo could not be saved; the ticket was not submitted.") from None
+            graph.invoke(
+                {
+                    "work_order_id": ticket_id, "employee_request": description,
+                    "portal_owner": user[0], "facility_category": values.category,
+                    "facility_location": location, "portal_scope_review": needs_review,
+                    "facility_building": values.building, "facility_asset_id": values.location_id,
+                },
+                {"configurable": {"thread_id": ticket_id}},
+            )
+            return JSONResponse(portal_record(ticket_id, user), status_code=201, headers=NO_STORE)
 
     from invoice_ledger import register_invoice_ledger
 

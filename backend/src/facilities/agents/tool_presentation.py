@@ -7,6 +7,14 @@ from .prompt_loader import prompt
 from .evidence_resolution import LookupOutcome
 
 _ALLOWED = {
+    "analytics_visits": ("{verified_result}", "Here's what the service reports show. {verified_result}",
+                         "I checked the verified visits for that period. {verified_result}"),
+    "analytics_payments": ("{verified_result}", "Here's what the demo ledger shows. {verified_result}",
+                           "I checked the recorded payments for that period. {verified_result}"),
+    "analytics_agreements": ("{verified_result}", "Here's what the agreement library shows. {verified_result}",
+                             "I checked the agreements on file. {verified_result}"),
+    "analytics_history": ("{verified_result}", "Here's the history I found. {verified_result}",
+                          "I checked the service reports and demo ledger. {verified_result}"),
     "ticket_status": ("{verified_result}", "Here's the latest: {verified_result}",
                       "I checked for you. {verified_result}"),
     "contract_lookup": ("{verified_result}", "Here's what I found. {verified_result}",

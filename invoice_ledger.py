@@ -282,6 +282,9 @@ def register_invoice_ledger(router, identity, graph):
             row["variance_cents"]=row["cents"]-row["approved_cents"]
             status=row["status"]
             actions=[]
+            if row["work_order"].startswith("WO-PORTAL-DEMO-SPEND-HISTORY-"):
+                row["actions"] = []
+                continue
             if status=="hold_mismatch" and row["variance_cents"]!=0:
                 actions=[{"id":"request_correction","label":"Request correction","reason_required":True}]
             elif status=="pending_review" and row["variance_cents"]==0:
@@ -313,6 +316,8 @@ def register_invoice_ledger(router, identity, graph):
         local_write(request)
         with _db(_ledger_path(), write=True) as db:
             row = _row(db, ident)
+            if row["work_order"].startswith("WO-PORTAL-DEMO-SPEND-HISTORY-"):
+                raise HTTPException(409, "Fictional history is read-only.")
             if row["revision"] != payload.revision:
                 raise HTTPException(409, "Invoice changed; reload before making a decision.")
             binding = db.execute("SELECT digest FROM invoice_evidence_bindings WHERE invoice=?", (ident,)).fetchone()

@@ -25,7 +25,8 @@ def main():
         seed()
         transport = {"X-Facilities-Frontend-Key": os.environ["FACILITIES_FRONTEND_KEY"]}
         prefix = "/portal/api/"
-        with TestClient(api, headers=transport) as a, TestClient(api, headers=transport) as b:
+        with (TestClient(api, headers=transport) as a, TestClient(api, headers=transport) as b,
+              TestClient(api, headers=transport) as manager):
             for client, name, key in ((a, "employee-a", "A"), (b, "employee-b", "B")):
                 login = client.post(prefix + "session", json={
                     "username": name, "password": os.environ[f"FACILITIES_EMPLOYEE_{key}_PASSWORD"]})
@@ -52,6 +53,15 @@ def main():
             created = a.post(prefix + "tickets", json=payload)
             assert created.status_code == 201, created.text
             ident = created.json()["id"]
+            replay = a.post(prefix + "tickets", json=payload)
+            assert replay.status_code == 200 and replay.json()["id"] == ident, replay.text
+            assert replay.json()["already_submitted"] is True
+            before = a.get(prefix + f"tickets/{ident}").json()
+            close = a.post(prefix + f"tickets/{ident}/chat", json={
+                "message":"Can we close this ticket even though Room 204 is still too hot?",
+                "use_gemini":False})
+            assert close.status_code == 200 and "keep the ticket open" in close.json()["reply"], close.text
+            assert a.get(prefix + f"tickets/{ident}").json() == before
             duplicate = draft(a, clean)
             choice = duplicate["resolution"]
             assert choice["kind"] == "possible_duplicate" and choice["blocks"], choice
@@ -61,6 +71,21 @@ def main():
             assert "resolution" not in b_reply and ident not in str(b_reply), b_reply
             assert b.get(prefix + f"tickets/{ident}").status_code == 404
 
+            second = b.post(prefix + "tickets", json=payload)
+            assert second.status_code == 201 and second.json()["id"] != ident, second.text
+            assert a.get(prefix + f"tickets/{second.json()['id']}").status_code == 404
+            manager_login = manager.post(prefix + "session", json={
+                "username":"manager","password":os.environ["FACILITIES_MANAGER_PASSWORD"]})
+            manager_login.raise_for_status()
+            query = {"message":"Show me all ticket statuses", "use_gemini":False}
+            manager_board = manager.post(prefix+"chat", json=query).json()
+            matches = {row["work_order"]:row["possible_shared_fault"] for row in manager_board["priorities"]}
+            assert matches[ident] == [second.json()["id"]], manager_board
+            assert matches[second.json()["id"]] == [ident], manager_board
+            assert "Nothing was linked" in manager_board["reply"]
+            own_board = a.post(prefix+"chat", json=query).json()
+            assert second.json()["id"] not in str(own_board)
+            assert "possible_shared_fault" not in str(own_board)
             distinct = draft(a, "The air handler in Room 204 in Building A stopped running after a power outage.")
             assert (distinct.get("resolution") or {}).get("kind") != "possible_duplicate", distinct
             all_a = [row["id"] for row in a.get(prefix + "tickets").json()["tickets"]]

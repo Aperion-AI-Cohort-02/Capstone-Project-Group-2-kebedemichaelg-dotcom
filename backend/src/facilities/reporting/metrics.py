@@ -43,8 +43,22 @@ def summarize(tickets):
             COUNT(CASE WHEN status LIKE 'hold_%' OR status='correction_requested' THEN 1 END),
             COALESCE(SUM(CASE WHEN status='simulated_paid' AND paid_at>=? THEN cents ELSE 0 END),0)
             FROM invoices""",(month,)).fetchone()
+        # The demo supports one payment per work order. An already-paid order
+        # must not keep a second approved invoice in the unpaid commitment.
+        unpaid, conflicts = db.execute("""SELECT
+            COALESCE(SUM(CASE WHEN n=1 THEN cents ELSE 0 END),0),
+            COUNT(CASE WHEN n>1 THEN 1 END)
+            FROM (
+                SELECT COUNT(*) AS n, SUM(i.cents) AS cents
+                FROM invoices i
+                WHERE i.status='approved' AND NOT EXISTS (
+                    SELECT 1 FROM invoices paid WHERE paid.work_order=i.work_order
+                        AND paid.status='simulated_paid')
+                GROUP BY i.work_order
+            )""").fetchone()
     terminal={"closed","rejected","finished","completed","work_verified"}
     return {"open_tickets":sum(t["status"] not in terminal for t in tickets),
             "awaiting_approval":sum(t["status"]=="paused_for_approval" for t in tickets),
             "invoices_on_hold":holds,"simulated_paid_cents":paid,"paid_period_start":month,
+            "approved_unpaid_cents":unpaid,"conflicting_approved_work_orders":conflicts,
             "budget":budget_totals()}

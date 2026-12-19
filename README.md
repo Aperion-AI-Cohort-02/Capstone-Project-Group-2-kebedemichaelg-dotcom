@@ -64,6 +64,22 @@ Local backend checks, the Room 204 walkthrough, and 29 interface tests passed. T
 
 If sign-in or startup fails, check that Docker is running and inspect the service status with `docker compose --env-file .layout-b-compose.env ps`. After a backend restart, sign in again. See [the Layout B guide](docs/layout-b.md) for details on storage and the separate legacy demo on port 8024.
 
+## Optional: host the demo on Render
+
+Render does not run Docker Compose, so the repo includes two Blueprints that deploy the same two containers as separate services. Use fictional data only; a hosted URL is reachable by anyone who has it.
+
+| File | Cost | Backend | Records |
+|---|---|---|---|
+| [`render.yaml`](render.yaml) | Paid backend (Starter + 1 GB disk); free frontend | Private service, reached only by the frontend | Kept across restarts on the disk at `/data` |
+| [`render.free.yaml`](render.free.yaml) | Free | Public web service; every route except `/healthz` still requires the frontend key | Reset and reseeded whenever the backend restarts or sleeps |
+
+1. Push the branch to GitHub. To use the free option, rename `render.free.yaml` to `render.yaml` first.
+2. In Render, choose **New → Blueprint**, select this repo and branch, and enter distinct demo passwords (12+ characters) when prompted. Leave `GEMINI_API_KEY` empty for saved-record mode. Render generates `FACILITIES_FRONTEND_KEY` and shares it with the frontend.
+3. Open the frontend's `onrender.com` URL and sign in. If Render renamed the backend, set the frontend's `FACILITIES_API_URL` to the backend's address shown in the dashboard and redeploy.
+4. Optional: load the fictional contractor history from the backend's **Shell** tab with `python -m backend.src.facilities.db.demo_history --apply`.
+
+Free services sleep after about 15 minutes idle; open the demo a minute before presenting.
+
 ## Instructor walkthrough
 
 For exact prompts and expected results, follow the [step-by-step demo guide](docs/how-to-demo.md).

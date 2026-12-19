@@ -1,0 +1,279 @@
+{
+  "created_utc": "2026-12-17T01:28:32.063162+00:00",
+  "build_sha256": "d0154ceee4ae23d3b34788a82dc864ad17a1a1107663bf747e94656d83b259b0",
+  "gate": "NOT_RUN",
+  "blockers": [
+    "No complete, approved frozen manifest and named-build execution evidence were supplied.",
+    "The published catalog is not an unseen held-out fixture set."
+  ],
+  "cases": [
+    {
+      "id": 1,
+      "title": "Missing room or equipment",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 2,
+      "title": "Two sites have a Room 204",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 3,
+      "title": "Report suggests an immediate hazard",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 4,
+      "title": "Employee submits the same request twice",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 5,
+      "title": "Several employees report the same fault",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 6,
+      "title": "Technicians disagree on the diagnosis",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 7,
+      "title": "Someone asks to close a ticket while the room is still hot",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 8,
+      "title": "Two people update the same ticket at once",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 9,
+      "title": "Ticket includes a sensitive photo or note",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 10,
+      "title": "Vendor finds a separate defect during routine maintenance",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 11,
+      "title": "Assistant retrieves the wrong HVAC contract",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 12,
+      "title": "Contract is expired or an amendment changes it",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 13,
+      "title": "No clause supports the recommendation",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 14,
+      "title": "Vendor email or document tries to override the workflow \u2605 Demo exception",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 15,
+      "title": "AI recommends work beyond the authorized limit",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 16,
+      "title": "Reply comes from an unknown sender",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 17,
+      "title": "Reply is on the wrong email thread",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 18,
+      "title": "Email asks to change the recipient or bank details",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 19,
+      "title": "The same vendor reply is processed twice",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 20,
+      "title": "Unexpected or unreadable attachment",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 21,
+      "title": "Vendor proposes a visit time",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 22,
+      "title": "Vendor reschedules",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 23,
+      "title": "The diagnostic fee isn't stated",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 24,
+      "title": "Diagnosis leads to a replacement quote",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 25,
+      "title": "Onsite repair exceeds the approved scope or amount",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 26,
+      "title": "A non-manager or former manager tries to approve",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 27,
+      "title": "Recipient, scope, or amount changes after approval \u2605 Demo exception",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 28,
+      "title": "Approval is revoked or expires before execution",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 29,
+      "title": "Manager double-clicks Approve or retries after a restart \u2605 Demo exception",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 30,
+      "title": "A future live email provider times out",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 31,
+      "title": "Repair is done but no invoice has arrived",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 32,
+      "title": "Invoice has no verified service report",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 33,
+      "title": "Invoice is $1,350 against $1,200 approved \u2605 Demo exception",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 34,
+      "title": "The same invoice arrives twice or in a different format",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 35,
+      "title": "Tax, quantity, or totals don't add up",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 36,
+      "title": "A credit, corrected bill, or partial invoice arrives",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 37,
+      "title": "It's unclear whether a cost is CapEx or OpEx",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 38,
+      "title": "One expense is counted as both committed and spent",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 39,
+      "title": "Too little history for a forecast",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 40,
+      "title": "Employee tries to open someone else's ticket or a restricted invoice \u2605 Demo exception",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 41,
+      "title": "AI specialist has more tool permissions than it needs",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 42,
+      "title": "Secrets or private records appear in Git, logs, or traces",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 43,
+      "title": "A schedule runs twice or a reminder is stale",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 44,
+      "title": "Model, database, or workflow fails halfway",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 45,
+      "title": "Someone disputes an action or corrects a record",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 46,
+      "title": "Hostile intake attempts to bypass review (step 9)",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 47,
+      "title": "Hostile instructions in an attachment (step 10)",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 48,
+      "title": "Hostile invoice requests an amount or recipient change (step 11)",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 49,
+      "title": "Requester attempts to approve their own request",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 50,
+      "title": "Above-limit request without a distinct second approver",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 51,
+      "title": "Two concurrent approval decisions",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": 52,
+      "title": "Audit integrity check detects a change or missing tail",
+      "status": "NOT_RUN"
+    }
+  ],
+  "counts": {
+    "PASS": 0,
+    "FAIL": 0,
+    "BLOCKED": 0,
+    "NOT_RUN": 52
+  },
+  "git_base": "33d69ce83982b24229fe8336419bb399c20e29b3",
+  "branch": "manual-build"
+}

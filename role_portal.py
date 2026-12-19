@@ -1,0 +1,4 @@
+"""Compatibility module for the existing local demo and its tests."""
+import sys
+from backend.src.facilities.api import role_portal as _implementation
+sys.modules[__name__] = _implementation

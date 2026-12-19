@@ -1,0 +1,69 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Scheduled inspection walkthrough</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><style>body{font:16px system-ui;max-width:65rem;margin:2rem auto;padding:0 1rem;background:#f4f7fb;color:#142943}table{border-collapse:collapse;width:100%;background:white}td,th{padding:.6rem;border:1px solid #ccd8e6;text-align:left}input,button{padding:.4em;margin:.2em;font:inherit}</style>
+<h1>Scheduled Inspections</h1>
+<p>This walkthrough has one fictional schedule. No vendor appointment or regulatory certification is created.</p>
+<section aria-labelledby="settings"><h2 id="settings">Choose a schedule</h2>
+<label>Schedule <select id="schedule" aria-describedby="summary"></select></label>
+<p id="summary" aria-live="polite">Loading the fictional schedule...</p>
+<p id="next"></p><p id="example"></p>
+<label>Demo clock <input id="today" type="date" min="2027-01-01" max="2027-12-31" value="2027-01-07"></label>
+<button type="button" id="before">Use before-window date</button>
+<button type="button" id="open">Use opening date</button>
+<button type="button" id="due">Use first due date</button>
+<button type="button" id="run" disabled>Check selected schedule</button>
+<p id="status" role="status"></p></section>
+<section><h2>Upcoming and open work orders</h2>
+<p>Records appear here after the selected schedule becomes eligible and you run the check.</p>
+<label>Fictional outcome note <input id="note" maxlength="400"></label>
+<table><thead><tr><th>Work order</th><th>Due</th><th>Status</th><th>Linked inspection</th><th>Outcome</th><th>Action</th></tr></thead><tbody id="rows"></tbody></table></section>
+<section><h2>Recorded outcome history</h2><table><thead><tr><th>Work order</th><th>Due</th><th>Status</th><th>Linked inspection</th><th>Outcome</th><th>Recorded on</th></tr></thead><tbody id="history"></tbody></table></section>
+<script>
+const $=id=>document.getElementById(id), api='/portal/api/inspections';
+let selected = null;
+const labels={pending:'Pending',held:'Held for repair verification',passed:'Passed',failed:'Failed',corrected:'Repair verified'};
+async function req(path,body){
+ const r=await fetch(api+path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store'});
+ const v=await r.json();if(!r.ok)throw Error(typeof v.detail==='string'?v.detail:'Check the selected schedule, date and note.');return v;
+}
+function cell(tr,value){const td=document.createElement('td');td.textContent=value||'';tr.append(td);return td;}
+function empty(body,message){const tr=document.createElement('tr');cell(tr,message).colSpan=6;body.append(tr);}
+async function refreshSchedule(){
+ $('run').disabled=true;
+ const chosen=$('schedule').value,{schedules}=await req('/schedules?today='+encodeURIComponent($('today').value));
+ $('schedule').replaceChildren();
+ for(const item of schedules){const option=document.createElement('option');option.value=item.id;option.textContent=item.site+' / '+item.asset+' / '+item.service;$('schedule').append(option);}
+ if(schedules.some(x=>x.id===chosen))$('schedule').value=chosen;
+ selected=schedules.find(s=>s.id===$('schedule').value)||null;
+ if(!selected)return;
+ $('summary').textContent=selected.frequency+' | '+selected.contract;
+ $('next').textContent=selected.next_due?'Next due on or after demo date: '+selected.next_due+' (work-order window opens '+selected.opens_on+').':'No later occurrences in the 2027 demo calendar.';
+ $('example').textContent='Example: '+selected.before_first_trigger+' makes no work order; '+selected.first_trigger+' opens the first occurrence due '+selected.first_due+'. The check only targets the selected schedule.';
+ $('run').disabled=!$('today').validity.valid||!$('today').value;
+}
+async function refresh(){
+ const rows=await req('');
+ const open=$('rows'),history=$('history');open.replaceChildren();history.replaceChildren();
+ for(const r of rows){
+  const active=r.state==='pending'||r.state==='held', tr=document.createElement('tr');
+  for(const v of [r.id,r.due,labels[r.state]||r.state,r.origin,r.note])cell(tr,v);
+  if(!active){cell(tr,r.outcome_on);history.append(tr);continue;}
+  const td=cell(tr,'');
+  if(r.state==='pending'){
+   for(const action of r.kind==='repair'?['verify_repair']:r.kind==='reinspection'?['pass']:['pass','fail']){
+    const b=document.createElement('button');b.textContent=action==='verify_repair'?'Verify repair':action==='pass'?'Record pass':'Record failure';
+    b.onclick=async()=>{b.disabled=true;try{await req('/'+encodeURIComponent(r.id),{today:$('today').value,decision:action,note:$('note').value});$('status').textContent='Outcome recorded.';await refresh();}catch(e){$('status').textContent=e.message;b.disabled=false;}};
+    td.append(b);
+   }
+  }
+  open.append(tr);
+ }
+ if(!open.children.length)empty(open,'No work orders created yet for this schedule.');
+ if(!history.children.length)empty(history,'No outcomes recorded yet.');
+}
+const showError=e=>$('status').textContent=e.message;
+$('today').onchange=()=>refreshSchedule().catch(showError);
+$('schedule').onchange=()=>refreshSchedule().catch(showError);
+for(const [id,key] of [['before','before_first_trigger'],['open','first_trigger'],['due','first_due']])$(id).onclick=()=>{if(selected){$('today').value=selected[key];refreshSchedule().catch(showError);}};
+$('run').onclick=async()=>{if(!selected)return;$('run').disabled=true;try{let r=await req('/run',{today:$('today').value,schedule_id:selected.id});$('status').textContent=r.created.length+' new work orders for '+selected.asset+'.';await refresh();}catch(e){showError(e);}finally{$('run').disabled=false;}};
+Promise.all([refreshSchedule(),refresh()]).catch(showError);
+</script></html>

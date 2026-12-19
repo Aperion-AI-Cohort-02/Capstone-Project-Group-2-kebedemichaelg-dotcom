@@ -1,0 +1,46 @@
+name: facilities-layout-b
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    env_file:
+      - path: .layout-b-backend.env
+        format: raw
+    environment:
+      FACILITIES_FRONTEND_KEY: ${FACILITIES_FRONTEND_KEY:?Set the private frontend key}
+      FACILITIES_SPLIT_DATA_DIR: /data
+    volumes:
+      - facilities_data:/data
+    expose:
+      - "8000"
+    read_only: true
+    tmpfs:
+      - /tmp
+    command:
+      - sh
+      - -ec
+      - python -m backend.src.facilities.db.seed && exec python -m uvicorn backend.src.facilities.api.split_app:create_app --factory --host 0.0.0.0 --port 8000 --workers 1
+    healthcheck:
+      test: ["CMD","python","-c","from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/healthz',timeout=3)"]
+      interval: 10s
+      timeout: 4s
+      retries: 5
+      start_period: 30s
+  frontend:
+    build: ./frontend
+    environment:
+      FACILITIES_API_URL: http://backend:8000
+      FACILITIES_FRONTEND_KEY: ${FACILITIES_FRONTEND_KEY:?Set the private frontend key}
+    ports:
+      - "127.0.0.1:8501:8501"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD","python","-c","from urllib.request import urlopen; urlopen('http://127.0.0.1:8501/_stcore/health',timeout=3)"]
+      interval: 10s
+      timeout: 4s
+      retries: 5
+volumes:
+  facilities_data:

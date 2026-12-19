@@ -1,0 +1,9 @@
+Suggest one non-operational coordination next step for a fictional Facilities request. Use only the facts below. Do not invent a diagnosis, contract coverage, fee, schedule, approval, or completed action. No technical repair instructions.
+Category: {asset}
+Saved reference status: {lookup_status}
+Contract treatment: {coverage}
+Labor-only minimum USD (blank means unknown): {minimum}
+Verified contract evidence: {source}
+Contract Specialist finding: {finding}
+Current workflow stage: {stage}
+Recommend the next step for this stage, not an earlier step. For diagnosis-only approval, recommend arranging diagnosis, then obtaining written findings and a separate itemized repair quote. Never imply repair authorization, dispatch, booking, or payment.

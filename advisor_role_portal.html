@@ -1,0 +1,687 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Facilities Service Portal</title>
+<style>
+:root{font-family:system-ui,sans-serif;color:#172c28;background:#eff5f2}
+main{width:min(100% - 2rem,52rem);margin:2rem auto 4rem} h1{margin-bottom:.25rem}
+.card{padding:1.25rem;margin-top:1rem;border:1px solid #cbdcd5;border-radius:14px;background:#fff}
+label{display:block;margin:.85rem 0 .25rem;font-weight:650} input,select,textarea{width:100%;box-sizing:border-box;padding:.65rem;border:1px solid #819b90;border-radius:7px;font:inherit} textarea{min-height:6rem}
+button{margin-top:.8rem;padding:.7rem 1rem;border:0;border-radius:7px;background:#14604c;color:white;font:inherit;font-weight:650} button:disabled{opacity:.6}
+.ticket{padding:.8rem 0;border-top:1px solid #dbe7e1} .ticket p{margin:.3rem 0;overflow-wrap:anywhere}
+#feedback{min-height:1.5rem} [hidden]{display:none!important}
+  .queue-scroll{overflow-x:auto;margin-top:.9rem}
+  .queue-table{width:100%;min-width:620px;border-collapse:collapse}
+  .queue-table th,.queue-table td{text-align:left;padding:.65rem .55rem;border-bottom:1px solid #dbe7e1;vertical-align:top}
+  .queue-table thead th{background:#eff5f2}
+  .queue-table .ticket-link{margin:0;padding:0;background:none;color:#125443;text-decoration:underline;text-align:left;overflow-wrap:anywhere}
+  .ticket-link:focus-visible{outline:2px solid #14604c;outline-offset:3px}
+  .queue-detail td{background:#f7faf8}
+  .queue-detail p{margin:.25rem 0;white-space:pre-wrap;overflow-wrap:anywhere}
+  .review-panel{border-top:1px solid #cbdcd5;margin-top:1rem;padding-top:.75rem}
+  .review-panel h3{margin:.25rem 0 .6rem}
+  .review-findings{display:grid;gap:.65rem;margin:.7rem 0}
+  .review-findings dt{font-weight:700}
+  .review-findings dd{margin:.1rem 0;white-space:pre-wrap;overflow-wrap:anywhere}
+  .review-actions{display:flex;gap:.45rem;flex-wrap:wrap}
+  .review-actions button{margin-top:.45rem}
+  .review-actions button[data-action="reject"]{background:#842d24}
+  .review-actions button[data-action="flag"]{background:#755521}
+  .review-panel textarea{min-height:4rem}
+  .review-feedback{min-height:1.2rem}
+  .ticket-invoices{border-top:1px solid #cbdcd5;margin-top:1rem;padding-top:.75rem}
+  .ticket-invoices h3{margin:.25rem 0 .45rem}
+  .ticket-invoices ul{padding-left:1.2rem}
+  .ticket-invoices li{padding:.3rem 0;overflow-wrap:anywhere}
+  .ticket-invoices a{color:#125443}
+  .manager-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(8rem,1fr));gap:.65rem;margin:.8rem 0}
+  .manager-metrics div{padding:.7rem;border:1px solid #dbe7e1;border-radius:9px;background:#f7faf8}
+  .manager-metrics dt{font-weight:650;font-size:.9rem}
+  .manager-metrics dd{margin:.2rem 0 0;font-size:1.6rem;font-weight:750}
+  .manager-links{display:flex;flex-wrap:wrap;gap:.8rem;margin-top:.85rem}
+  .manager-links a{padding:.45rem .65rem;border-radius:7px;border:1px solid #819b90;color:#125443}
+
+:root{color:#19212b;background:#f1f3f5;--teal:#0b605f;--border:#dce2e8;--muted:#546475}
+body{margin:0} h1,h2,h3,p{margin-top:0} h1{font-size:clamp(1.65rem,3vw,2.2rem);margin-bottom:.35rem}
+p{line-height:1.45} .muted{color:var(--muted)}
+.top{height:auto;min-height:3.65rem;display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:.6rem 2.2%;background:white;border-bottom:1px solid var(--border)}
+.brand{font-weight:750}.demo{font-size:.79rem;background:#e9edf1;border-radius:20px;padding:.3rem .6rem;margin-left:.55rem}.session{display:flex;gap:.6rem;align-items:center}
+button{background:var(--teal);cursor:pointer} button:disabled{cursor:not-allowed} .quiet{background:#fff;color:#23313b;border:1px solid #c5cfd8;margin:0;padding:.4rem .7rem}
+.frame{display:grid;grid-template-columns:13rem minmax(0,1fr)} .sidebar{padding:1.3rem .8rem}
+.sidebar .manager-links{display:block;margin:0}.sidebar a{display:block;text-decoration:none;padding:.6rem .7rem;border-radius:8px;color:#173742;margin:.18rem 0}
+.sidebar .active{background:#e0eeee;color:#075456;font-weight:700}.sidebar p{font-size:.88rem;margin:.95rem .6rem}
+main{width:auto;margin:1.65rem max(1rem,3%) 4rem} .employee-layout .frame{display:block}.employee-layout main{max-width:1120px;margin:2rem auto;padding:0 1rem}
+.employee-layout .workarea{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);align-items:start;gap:1.2rem}
+.card{border-color:var(--border);margin-top:0;border-radius:12px;padding:1rem} .requests{background:transparent;border:0;padding:.3rem}
+.field-grid{display:grid;grid-template-columns:1fr 1fr;gap:.6rem} .ticket{background:white;border:1px solid var(--border);border-radius:12px;margin:.6rem 0;padding:.85rem}
+.ticket p:first-child{font-weight:700}.ticket p.meta,.help{font-size:.88rem;color:var(--muted)}
+.chip,.step{align-self:start;display:inline-block;font-size:.8rem;background:#e9edf0;color:#364352;border-radius:18px;padding:.28rem .52rem;font-weight:650}
+.chip[data-state="paused_for_approval"]{background:#fff0ce;color:#774900}
+.chip[data-state="approved_diagnosis_pending"],.chip[data-state="approved_followup_pending"],.chip[data-state="work_verified"]{background:#dcefe3;color:#245e3c}
+.chip[data-state="rejected"]{background:#f8e5e3;color:#862a24}
+.progress{display:flex;flex-wrap:wrap;gap:.3rem;margin:.55rem 0}.step.done{background:#dcefe3;color:#245e3c}.step.active{background:var(--teal);color:white}
+.manager-metrics{grid-template-columns:repeat(4,minmax(0,1fr));margin:0 0 1rem}.manager-metrics div{background:white;border-color:var(--border);padding:1rem}.manager-metrics dt{font-weight:500;color:var(--muted)}
+.queue-grid{display:grid;grid-template-columns:minmax(15rem,2fr) minmax(0,3fr);align-items:start;gap:1rem}
+.queue-list,.ticket-detail{min-width:0}.queue-list h2{font-size:1rem;margin:0}.queue-tools{display:flex;align-items:center;justify-content:space-between;gap:.4rem}
+.queue-filter{display:flex;gap:.25rem}.queue-filter button{border-radius:20px}.queue-filter button[aria-pressed="true"]{background:var(--teal);color:white}
+.queue-choice{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:.35rem;padding:.7rem .5rem;border-top:1px solid var(--border)}
+.queue-choice button{margin:0;text-align:left;background:none;color:#16434b;padding:.2rem 0;text-decoration:underline}.queue-choice.selected{background:#edf4f4;border-left:3px solid var(--teal)}
+.queue-choice p{flex-basis:100%;margin:0;font-size:.81rem;color:var(--muted);overflow-wrap:anywhere}.ticket-detail h2{font-size:1.35rem}
+.review-findings>div{padding:.5rem 0;border-bottom:1px solid var(--border)} .review-findings dt{color:#405260}
+.review-findings>div:has(.advisory){background:#eff5fb;padding:.65rem;border-radius:7px}.review-findings>div:has(.draft){background:#f4f6f8;padding:.65rem;border-radius:7px}
+#feedback:empty{min-height:0;margin:0}
+@media(max-width:900px){.frame{grid-template-columns:minmax(0,1fr)}.sidebar{display:flex;flex-wrap:wrap;gap:.25rem}.sidebar p{display:none}}
+@media(max-width:650px){.queue-grid,.employee-layout .workarea{grid-template-columns:1fr}.manager-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.demo{display:none}.field-grid{grid-template-columns:1fr}}
+
+.chatbox{margin-top:1rem}.chat-form{display:grid;grid-template-columns:1fr 1fr;gap:.4rem .7rem}
+.chat-form .chat-question{grid-column:1/-1}.chat-log{max-height:19rem;overflow:auto;padding:0;list-style:none}
+.chat-log li{margin:.5rem 0;padding:.6rem;border-radius:8px;background:#edf5f5;overflow-wrap:anywhere}
+.chat-log li[data-role="you"]{background:#f0f1f4}
+.chat-log p{white-space:pre-wrap;margin:.35rem 0}.chat-log a{display:inline-block;margin-right:.6rem}
+@media(max-width:650px){.chat-form{grid-template-columns:1fr}}
+</style></head><body><header class="top"><div><span class="brand">Facilities Assistant</span><span class="demo">Fictional demo data</span></div><div class="session"><span id="role">Checking sign-in...</span><button type="button" class="quiet" id="signOut" hidden>Sign out</button></div></header>
+<div class="frame"><aside class="sidebar" id="sidebar" hidden><nav class="manager-links" id="managerLinks" aria-label="Manager tools"></nav><p class="muted">This demo never sends email or makes payments.</p></aside><main>
+<h1 id="pageTitle">Facilities Assistant</h1><p class="muted" id="intro"></p><p id="feedback" role="status" aria-live="polite"></p>
+<section id="managerOverview" hidden><dl class="manager-metrics" id="managerMetrics" aria-live="polite"></dl></section>
+<div class="workarea"><section class="card" id="employee" hidden><h2>New request</h2>
+<form id="intake"><div class="field-grid"><div><label for="building">Building</label><select id="building" required disabled><option value="">Choose a building</option></select></div>
+<div><label for="category">Type of issue</label><select id="category" required disabled><option value="">Choose a building first</option></select></div></div>
+<label for="location">Room or equipment</label><select id="location" required disabled><option value="">Choose an issue type first</option></select>
+<p class="help">Only rooms and equipment in the selected building are listed.</p>
+<label for="description">What's wrong?</label><textarea id="description" required minlength="8" maxlength="2000"></textarea>
+<p class="help">Describe the problem only. Do not include instructions to approve or pay.</p>
+<button type="submit" id="create" disabled>Submit request</button><p class="help">If anyone is in danger, follow the building's emergency procedure first.</p></form></section>
+<section class="requests"><div class="queue-tools"><h2 id="queueTitle">My requests</h2><button type="button" class="quiet" id="refresh">Refresh</button></div><div id="queue"></div></section>
+</div>
+<section id="chatBox" class="card chatbox" hidden aria-labelledby="chatTitle">
+<h2 id="chatTitle">Ask a specialist</h2><p class="muted" id="chatHelp"></p><p class="muted">Fictional demo only. Do not enter private information.</p><label class="muted"><input type="checkbox" id="chatGemini"> Use live Gemini for this chat (sends questions and fictional ticket facts to Google)</label>
+<div class="queue-filter" id="chatTools">
+<button type="button" class="quiet" id="chatNew" hidden>Start a new request</button>
+<button type="button" class="quiet" id="chatHold" hidden>Hold selected ticket</button>
+</div>
+<ul id="chatLog" class="chat-log" role="log" aria-live="polite"></ul>
+<div id="chatChoices" class="queue-filter" style="flex-wrap:wrap"></div>
+<form class="chat-form" id="chatForm">
+<div><label for="chatTicket">Work order</label><select id="chatTicket"></select></div>
+<div id="specialtyField"><label for="chatSpecialty">Specialist</label><select id="chatSpecialty">
+<option value="auto">Choose automatically</option><option value="maintenance">Maintenance</option>
+<option value="contract">Contract</option><option value="invoice">Invoice &amp; Budget</option></select></div>
+<div class="chat-question"><label for="chatMessage">Question</label><input id="chatMessage" maxlength="500" required autocomplete="off" placeholder="What happens next?"></div>
+<button type="submit" id="chatAsk">Ask</button><p id="chatStatus" role="status"></p>
+</form></section></main></div>
+<script>
+const el = id => document.getElementById(id);
+const say = text => { el('feedback').textContent = text; };
+const statusLabels = {
+  paused_for_approval:'Waiting for manager review', running:'Processing',
+  approved_diagnosis_pending:'Review approved \u00b7 diagnostic visit to arrange',
+  approved_followup_pending:'Review approved \u00b7 work follow-up pending',
+  rejected:'Rejected', work_verified:'Work verified', finished:'Review ended',
+  closed:'Closed', completed:'Closed'
+};
+async function request(path, options) {
+  const response = await fetch('/portal/api/tickets' + path, options);
+  const data = await response.json();
+  if (!response.ok) throw Error(typeof data.detail === 'string' ? data.detail : 'Check the ticket fields and try again.');
+  return data;
+}
+function line(node, text) {
+  const p = document.createElement('p'); p.textContent = text; node.append(p);
+}
+const categoryLabels = {
+  hvac:'HVAC and temperature', plumbing:'Plumbing', electrical:'Electrical and lighting',
+  building:'Building repairs', inspections:'Maintenance and inspections', elevator:'Elevator',
+  generator:'Generator and backup power', pest:'Pest control'
+};
+let catalog = null;
+function options(id, prompt, items) {
+  const dropdown = el(id);
+  const empty = document.createElement('option');
+  empty.value = ''; empty.textContent = prompt;
+  dropdown.replaceChildren(empty);
+  for (const [value, label] of Object.entries(items)) {
+    const option = document.createElement('option');
+    option.value = value; option.textContent = label; dropdown.append(option);
+  }
+  dropdown.value = '';
+  dropdown.disabled = Object.keys(items).length === 0;
+}
+function syncLocations() {
+  const building = catalog?.buildings[el('building').value];
+  const locations = building?.issues[el('category').value] || {};
+  options('location', Object.keys(locations).length ? 'Choose a room or equipment' : 'Choose an issue type first', locations);
+  el('create').disabled = true;
+}
+function syncIssues() {
+  const building = catalog?.buildings[el('building').value];
+  const categories = {};
+  for (const key of Object.keys(building?.issues || {})) categories[key] = catalog.issue_labels[key];
+  options('category', building ? 'Choose an issue type' : 'Choose a building first', categories);
+  syncLocations();
+}
+el('building').addEventListener('change', syncIssues);
+el('category').addEventListener('change', syncLocations);
+el('location').addEventListener('change', () => { el('create').disabled = !el('location').value; });
+async function loadCatalog() {
+  const response = await fetch('/portal/api/facility-catalog');
+  if (!response.ok) throw Error('The building list could not load. Refresh to try again.');
+  catalog = await response.json();
+  const labels = Object.fromEntries(Object.entries(catalog.buildings).map(([key, item]) => [key, item.label]));
+  options('building','Choose a building',labels);
+  syncIssues();
+}
+
+const waitStatus = t => ['paused_for_approval','flagged','held_for_review'].includes(t.status);
+const isClosed = t => ['rejected','work_verified','finished','closed','completed'].includes(t.status);
+const moneyCents = cents => new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(cents/100);
+let ledgerMetric = null, queueFilter = 'all', selectedTicket = new URLSearchParams(location.search).get('ticket');
+function renderManagerOverview(tickets, features) {
+  const values = [
+    ['Open tickets',tickets.filter(t=>!isClosed(t)).length],
+    ['Waiting for approval',tickets.filter(waitStatus).length],
+    ['Invoices on hold',features?.invoice_ledger && ledgerMetric ? ledgerMetric.holds : '—'],
+    ['Paid (simulated), this month',features?.invoice_ledger && ledgerMetric ? moneyCents(ledgerMetric.paid) : '—']
+  ];
+  const stats = el('managerMetrics'); stats.replaceChildren();
+  for (const [label,value] of values) {
+    const metric=document.createElement('div'),dt=document.createElement('dt'),dd=document.createElement('dd');
+    dt.textContent=label;dd.textContent=String(value);metric.append(dt,dd);stats.append(metric);
+  }
+  const nav=el('managerLinks'); nav.replaceChildren();
+  for(const [enabled,url,label] of [[true,'/portal','Tickets'],[true,'/portal/contracts','Planned maintenance contracts'],[features?.invoice_ledger,'/portal/ledger','Invoice ledger'],[features?.inspections,'/portal/inspections','Scheduled inspections']]){
+    if(enabled!==true)continue;const link=document.createElement('a');link.href=url;link.textContent=label;
+    if(label==='Tickets'){link.className='active';link.setAttribute('aria-current','page');}nav.append(link);
+  }
+}
+async function readLedgerMetrics(features){
+  if(features?.invoice_ledger!==true)return null;
+  const now=new Date(), start=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0')+'-01';
+  try{
+    const response=await fetch('/portal/api/invoice-ledger?start='+encodeURIComponent(start),{cache:'no-store'});
+    if(!response.ok)return null;
+    const data=await response.json();
+    return {holds:data.invoices.filter(row=>row.status.startsWith('hold_')||row.status==='correction_requested').length,paid:data.paid_total_cents};
+  }catch{return null;}
+}
+function ticketChip(status){
+  const node=document.createElement('span');node.className='chip';node.dataset.state=status;
+  node.textContent=statusLabels[status]||'Status unavailable';return node;
+}
+function shortTitle(ticket){
+  const value=(ticket.description||ticket.id).replace(/^Fictional practice:\s*/i,'');
+  return value.length>76?value.slice(0,73)+'…':value;
+}
+function progress(node,ticket,review){
+  const list=document.createElement('div');list.className='progress';
+  const findings=review?.findings||[], checked=findings.some(f=>f.label==='Contract source');
+  const valid=['approved_diagnosis_pending','approved_followup_pending','work_verified'].includes(ticket.status);
+  const verified=ticket.status==='work_verified';
+  const matching=(review?.invoice_links||[]).some(i=>['approved','simulated_paid'].includes(i.status));
+  for(const [label,state] of [['Submitted','done'],['Contract checked',checked?'done':''],['Manager review',valid?'done':waitStatus(ticket)?'active':''],['Work verified',verified?'done':''],['Invoice matched',matching?'done':'']]){
+    const step=document.createElement('span');step.className='step '+state;step.textContent=(state==='done'?'✓ ':'')+label;list.append(step);
+  }
+  node.append(list);
+}
+function addLedgerLink(node) {
+  const p = document.createElement('p');
+  p.append('Invoice approvals and simulated payments are handled in the ');
+  const link = document.createElement('a');
+  link.href = '/portal/ledger'; link.textContent = 'invoice ledger';
+  p.append(link, '.'); node.append(p);
+}
+
+function renderTicketInvoices(section, current, features) {
+  section.replaceChildren();
+  const review = current.review && typeof current.review === 'object' ? current.review : {};
+  const invoices = Array.isArray(review.invoice_links) ? review.invoice_links
+    : Array.isArray(current.invoice_links) ? current.invoice_links : [];
+  const known = invoices.filter(item => item && typeof item.id === 'string'
+    && /^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/.test(item.id));
+  section.hidden = review.invoice_stage !== true && !known.length;
+  if (section.hidden) return;
+  const title = document.createElement('h3'); title.textContent = 'Linked invoices'; section.append(title);
+  const note = review.invoice_note || current.invoice_note;
+  const hasNote = typeof note === 'string' && note.trim();
+  if (hasNote) line(section, note);
+  if (!known.length) {
+    if (!hasNote) line(section, 'No linked invoice is recorded.');
+    return;
+  }
+  const usd = value => {
+    if ((typeof value !== 'number' && typeof value !== 'string') || !String(value).trim()) return 'Not recorded';
+    const number = Number(value);
+    return Number.isFinite(number) ? new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(number)
+      : 'Not recorded';
+  };
+  const states = {
+    pending_review:'Pending review', hold_mismatch:'On hold: amount mismatch', correction_requested:'Correction requested (not sent)',
+    hold_work_verification:'On hold: work verification required',
+    hold_work_unverified:'On hold: work verification required',
+    approved:'Approved, not paid', simulated_paid:'Simulated paid'
+  };
+  const list = document.createElement('ul');
+  for (const invoice of known) {
+    const entry = document.createElement('li');
+    const label = document.createElement(features?.invoice_ledger === true ? 'a' : 'span');
+    if (features?.invoice_ledger === true) label.href = '/portal/ledger?invoice=' + encodeURIComponent(invoice.id);
+    label.textContent = invoice.id;
+    const status = Object.hasOwn(states, invoice.status) ? states[invoice.status]
+      : typeof invoice.status === 'string' && invoice.status.trim() ? invoice.status : 'Status not recorded';
+    entry.append(label, ' · ' + status + ' · Invoice ' + usd(invoice.amount)
+      + ' · Approved quote ' + usd(invoice.approved_amount) + ' · Difference ' + usd(invoice.variance));
+    list.append(entry);
+  }
+  section.append(list);
+}
+
+const reviewActionIds = new Set(['approve', 'reject', 'flag', 'clear_flag']);
+function managerReview(details, row, ticket, feedback, updateStatus, features) {
+  const path = '/' + encodeURIComponent(ticket.id);
+  const panel = document.createElement('section'); panel.className = 'review-panel';
+  const heading = document.createElement('h3'); heading.textContent = 'Specialist review';
+  panel.append(heading);
+  const content = document.createElement('div'); panel.append(content);
+  const invoices = document.createElement('section'); invoices.className = 'ticket-invoices'; invoices.hidden = true;
+  details.append(panel, feedback, invoices);
+  let version = 0, busy = false;
+  function invoiceTicket(current) {
+    return ['invoice','billing','finance','budget'].includes(current.category)
+        || ['invoice','billing','finance','budget'].includes(current.ticket_category);
+  }
+  function render(current) {
+    content.replaceChildren();
+    progress(content,current,current.review);
+    renderTicketInvoices(invoices, current, features);
+    const review = current.review;
+    if (!review || typeof review !== 'object') {
+      line(content, 'No specialist review is available for this ticket.');
+      if (invoiceTicket(current)) {
+        if (features?.invoice_ledger === true) addLedgerLink(content);
+        else line(content, "Invoice decisions are not available in this portal session.");
+      }
+      return;
+    }
+    const findings = Array.isArray(review.findings) ? review.findings : [];
+    const available = (Array.isArray(review.actions) ? review.actions : [])
+      .filter(a => a && reviewActionIds.has(a.id) && typeof a.label === 'string' && a.label.trim());
+    const realFindings = findings.filter(item => item && typeof item.label === 'string'
+      && item.value !== null && item.value !== undefined && String(item.value).trim());
+    if (realFindings.length) {
+      const dl = document.createElement('dl'); dl.className = 'review-findings';
+      for (const item of realFindings) {
+        const group = document.createElement('div');
+        const dt = document.createElement('dt'); dt.textContent = item.label;
+        const dd = document.createElement('dd'); dd.textContent = String(item.value);
+        if(item.label==='Contract source'){
+          const citation=String(item.value).match(/^(DEMO-(?:HVAC|ELEV|GEN|PEST)-20\d\d)\s*\/.*\/\s*p\.\s*(\d+)/);
+          if(citation){
+            const link=document.createElement('a');
+            link.href='/portal/contract-source/'+encodeURIComponent(citation[1])+'#page='+encodeURIComponent(citation[2]);
+            link.target='_blank';link.rel='noopener';link.textContent=String(item.value);
+            dd.replaceChildren(link);
+          }
+        }
+        if(item.label.includes('recommendation'))dd.className='advisory';
+        if(item.label.includes('draft'))dd.className='draft';
+        group.append(dt, dd); dl.append(group);
+      }
+      content.append(dl);
+    } else {
+      line(content, typeof current.routing_reason==='string' && current.routing_reason ? 'Human review: '+current.routing_reason : 'No specialist findings have been recorded.');
+      if (invoiceTicket(current)) {
+        if (features?.invoice_ledger === true) addLedgerLink(content);
+        else line(content, "Invoice decisions are not available in this portal session.");
+      }
+    }
+    if (typeof review.hold === 'string' && review.hold.trim()) line(content, 'Review note: ' + review.hold);
+    if (typeof review.decision === 'string' && review.decision.trim()) line(content, 'Saved decision: ' + review.decision);
+    if (!available.length || typeof review.revision !== 'string' || !review.revision) return;
+    line(content,'Decision applies only to the version reviewed. Nothing is sent or paid.');
+    const reason = document.createElement('textarea'); reason.id = row.id + '-decision-reason';
+    reason.maxLength = 500;
+    const desc = document.createElement('label'); desc.htmlFor = reason.id;
+    desc.textContent = available.some(a => a.reason_required)
+      ? 'Decision reason (required for some decisions)' : 'Decision reason (optional)';
+    const actions = document.createElement('div'); actions.className = 'review-actions';
+    const buttons = [];
+    for (const action of available) {
+      const b = document.createElement('button'); b.type = 'button';
+      b.dataset.action = action.id; b.textContent = action.label; b.disabled = busy;
+      b.addEventListener('click', async () => {
+        if (busy) return;
+        const note = reason.value.trim();
+        if (action.reason_required && !note) {
+          feedback.textContent = 'Enter a reason to ' + action.label.toLowerCase() + '.';
+          reason.focus(); return;
+        }
+        busy = true; reason.disabled = true;
+        for (const button of buttons) button.disabled = true;
+        feedback.textContent = 'Saving decision…';
+        try {
+          const result = await request(path + '/decision', {
+            method:'POST', headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({action:action.id, revision:review.revision, reason:note})
+          });
+          busy = false;
+          if (typeof result?.status === 'string') updateStatus(result.status);
+          feedback.textContent = typeof result?.message === 'string' && result.message.trim()
+            ? result.message : 'Decision saved.';
+          if (!row.hidden) await refresh();
+        } catch (error) {
+          busy = false;
+          feedback.textContent = error.message;
+          if (!row.hidden && note && reason.isConnected) {
+            // Keep unsaved text until refreshed; never repeat a decision automatically.
+            await refresh({unsavedReason:note});
+          } else if (!row.hidden) {
+            await refresh();
+          }
+        }
+      });
+      buttons.push(b); actions.append(b);
+    }
+    content.append(desc, reason, actions);
+  }
+  async function refresh({unsavedReason = ''} = {}) {
+    const requestVersion = ++version;
+    content.replaceChildren(); line(content, 'Loading specialist review…');
+    invoices.replaceChildren(); invoices.hidden = true;
+    try {
+      const latest = await request(path, {cache:'no-store'});
+      if (requestVersion !== version || row.hidden || !row.isConnected) return;
+      if (typeof latest.status === 'string') updateStatus(latest.status);
+      render(latest);
+      const field = content.querySelector('textarea');
+      if (field && unsavedReason) field.value = unsavedReason;
+    } catch (error) {
+      if (requestVersion !== version || row.hidden || !row.isConnected) return;
+      content.replaceChildren();
+      line(content, 'Could not load this review. Close and reopen the ticket to try again.');
+      line(content, error.message);
+    }
+  }
+  return {refresh, close:() => { version++; }};
+}
+
+let chatRole='', guided=null, chatBusy=false;
+let chatThread={ticket:'',questions:[]};
+function renderChat(data){
+  const manager=data.role==='manager', select=el('chatTicket'), previous=select.value;
+  chatRole=data.role;
+  el('chatBox').hidden=manager&&!data.tickets.length;
+  el('chatNew').hidden=manager;
+  el('chatHold').hidden=!manager||!data.tickets.length;
+  el('chatTitle').textContent=manager?'Ask a specialist':'Ask about my request';
+  el('chatHelp').textContent=manager?'Ask a specialist, or say “hold this ticket” to prepare a manager decision. Nothing changes until you confirm.':'Ask about your own requests, or say “create a ticket” to report a new problem.';
+  el('specialtyField').hidden=!manager;
+  select.replaceChildren();
+  for(const t of data.tickets){const o=document.createElement('option');o.value=t.id;o.textContent=shortTitle(t);select.append(o);}
+  if(data.tickets.some(t=>t.id===previous))select.value=previous;
+  else if(manager&&data.tickets.some(t=>t.id===selectedTicket))select.value=selectedTicket;
+}
+function appendChat(author,text,role,links=[]){
+  const item=document.createElement('li');item.dataset.role=role;
+  const label=document.createElement('strong');label.textContent=author;
+  item.append(label);line(item,text);
+  for(const entry of links){
+    if(typeof entry.path!=='string'||!/^\/portal\/(ledger\?invoice=|contract-source\/)/.test(entry.path))continue;
+    const a=document.createElement('a');a.href=entry.path;a.textContent=entry.label;item.append(a);
+  }
+  el('chatLog').append(item);
+  while(el('chatLog').childElementCount>20)el('chatLog').firstElementChild.remove();
+  el('chatLog').scrollTop=el('chatLog').scrollHeight;
+}
+const guideName='Facilities Request Assistant';
+const managerGuide='Manager Assistant';
+const normalizeChoice=text=>String(text).trim().toLowerCase().replace(/\s+/g,' ');
+function chooser(label,callback){
+  const button=document.createElement('button');button.type='button';button.className='quiet';
+  button.textContent=label;button.onclick=callback;el('chatChoices').append(button);
+}
+function resetGuide(){
+  guided=null;el('chatChoices').replaceChildren();el('chatStatus').textContent='';
+}
+function agent(text,name=guideName){appendChat(name,text,'agent');}
+function cancelGuide(){
+  const name=chatRole==='manager'?managerGuide:guideName;resetGuide();agent('Cancelled. Nothing was saved.',name);
+}
+function progressChoices(){
+  el('chatChoices').replaceChildren();
+  if(guided?.mode==='intake'&&['building','category','location'].includes(guided.step)){
+    for(const [key,label] of Object.entries(intakeChoices(guided)))chooser(label,()=>acceptChoice(key));
+  }
+  if(guided?.step==='confirm'){
+    chooser(guided.mode==='intake'?'Submit this request':'Confirm hold',()=>void saveGuided());
+  }
+  if(guided)chooser('Cancel',cancelGuide);
+}
+function intakeChoices(current){
+  if(current.step==='building')return Object.fromEntries(Object.entries(catalog?.buildings||{}).map(([key,value])=>[key,value.label]));
+  const building=catalog?.buildings[current.building];
+  if(current.step==='category')return Object.fromEntries(Object.keys(building?.issues||{}).map(key=>[key,catalog.issue_labels[key]]));
+  if(current.step==='location')return building?.issues[current.category]||{};
+  return {};
+}
+function startIntake(){
+  if(chatRole!=='employee'||chatBusy)return;
+  if(!catalog){agent('The building list has not loaded. Refresh and try again.');return;}
+  guided={mode:'intake',step:'building'};
+  agent('Let’s create a request. Which building is affected?');progressChoices();
+  el('chatMessage').focus();
+}
+function acceptChoice(key){
+  if(chatBusy||guided?.mode!=='intake'||!Object.hasOwn(intakeChoices(guided),key))return;
+  const label=intakeChoices(guided)[key];appendChat('You',label,'you');
+  guided[guided.step]=key;guided[guided.step+'Label']=label;
+  if(guided.step==='building'){guided.step='category';agent('What type of issue is it?');}
+  else if(guided.step==='category'){guided.step='location';agent('Which room or piece of equipment is affected?');}
+  else{guided.step='description';agent('What is happening? Describe the problem in your own words.');}
+  progressChoices();el('chatMessage').focus();
+}
+async function startHold(reason=''){
+  if(chatRole!=='manager'||chatBusy)return;
+  const ticket=el('chatTicket').value;
+  if(!ticket){agent('Choose a ticket to put on hold.',managerGuide);return;}
+  chatBusy=true;resetGuide();
+  try{
+    const info=await request('/'+encodeURIComponent(ticket),{cache:'no-store'});
+    if(el('chatTicket').value!==ticket)return;
+    const review=info.review;
+    if(!review?.revision||!review.actions?.some(action=>action.id==='flag')){
+      agent('This ticket cannot be put on hold in its current state. Check the manager review card.',managerGuide);return;
+    }
+    guided={mode:'hold',step:'reason',ticket,revision:review.revision};
+    if(reason)captureReason(reason);
+    else{agent('What reason should I record for holding '+ticket+'?',managerGuide);progressChoices();}
+  }catch(error){agent(error.message,managerGuide);}
+  finally{chatBusy=false;el('chatMessage').focus();}
+}
+function captureReason(reason){
+  if(!reason.trim()){agent('Enter a reason for the hold.',managerGuide);return;}
+  guided.reason=reason.trim();guided.step='confirm';
+  agent('Review this decision: flag and hold '+guided.ticket+' for the version you just reviewed. Reason: '+guided.reason+'. Nothing has changed yet.',managerGuide);
+  progressChoices();
+}
+async function saveGuided(){
+  if(chatBusy||guided?.step!=='confirm')return;
+  const approved=guided;
+  if((approved.mode==='intake'&&chatRole!=='employee')||(approved.mode==='hold'&&(chatRole!=='manager'||el('chatTicket').value!==approved.ticket)))return;
+  chatBusy=true;el('chatChoices').replaceChildren();el('chatStatus').textContent='Saving to the portal…';
+  try{
+    if(approved.mode==='intake'){
+      const result=await request('',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({building:approved.building,category:approved.category,location_id:approved.location,description:approved.description})});
+      agent('Request saved: '+result.id+'. '+(statusLabels[result.status]||result.status)+'.');
+    }else{
+      const result=await request('/'+encodeURIComponent(approved.ticket)+'/decision',{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({action:'flag',revision:approved.revision,reason:approved.reason})
+      });
+      agent(approved.ticket+': '+(result.message||'Hold recorded.')+' Nothing was sent or paid.',managerGuide);
+    }
+    resetGuide();await load();
+  }catch(error){
+    resetGuide();agent(error.message+' Refresh the ticket list to check whether the action saved before retrying.',approved.mode==='hold'?managerGuide:guideName);
+  }finally{chatBusy=false;el('chatStatus').textContent='';el('chatMessage').focus();}
+}
+el('chatNew').addEventListener('click',startIntake);
+el('chatHold').addEventListener('click',()=>void startHold());
+el('chatTicket').addEventListener('change',()=>{resetGuide();chatThread={ticket:'',questions:[]};el('chatLog').replaceChildren();});
+el('chatForm').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const input=el('chatMessage'),ticket=el('chatTicket').value,question=input.value.trim(),btn=el('chatAsk');
+  if(!question||chatBusy||btn.disabled)return;
+  if(guided){
+    input.value='';
+    if(/^(cancel|stop|start over)[.!]?$/i.test(question)){cancelGuide();return;}
+    if(guided.mode==='intake'&&['building','category','location'].includes(guided.step)){
+      const choices=Object.entries(intakeChoices(guided)).filter(([key,label])=>[key,label].some(value=>normalizeChoice(value)===normalizeChoice(question)));
+      if(choices.length===1)acceptChoice(choices[0][0]);
+      else agent('Choose one of the listed options so I can identify the right place or equipment.');
+      return;
+    }
+    appendChat('You',question,'you');
+    if(guided.mode==='intake'&&guided.step==='description'){
+      if(question.length<8){agent('Please give at least eight characters so the manager knows what is wrong.');return;}
+      guided.description=question;guided.step='confirm';
+      agent(guided.buildingLabel+' / '+guided.categoryLabel+' / '+guided.locationLabel+': '+question+'. Review these details, then submit or cancel. Nothing has been saved.');
+      progressChoices();return;
+    }
+    if(guided.mode==='hold'&&guided.step==='reason'){captureReason(question);return;}
+    agent('Use the confirmation button to save, or choose Cancel.',guided.mode==='hold'?managerGuide:guideName);return;
+  }
+  if(chatRole==='employee'&&/^(?:(?:please|can you|could you)\s+)?(?:create|open|submit|file|start|report)\s+(?:a\s+|my\s+|new\s+)*(?:ticket|request|issue|problem|work order)\b/i.test(question)){
+    appendChat('You',question,'you');input.value='';startIntake();return;
+  }
+  const match=question.match(/^(?:please\s+)?(?:flag and hold|put|hold|flag)\s+(?:(?:this|the|selected)\s+)*(?:ticket|work order)?(?:\s+on hold)?(?:\s+(?:because|reason:)\s*(.+))?[.!]?$/i);
+  if(chatRole==='manager'&&match){
+    appendChat('You',question,'you');input.value='';await startHold(match[1]||'');return;
+  }
+  if(!ticket){agent('Start a new request first. Once it’s saved, I can answer questions about it.');return;}
+  if(chatThread.ticket!==ticket)chatThread={ticket,questions:[]};
+  chatBusy=true;btn.disabled=true;el('chatTicket').disabled=true;el('chatStatus').textContent='The specialist is checking your question…';
+  appendChat('You',question,'you');
+  try{
+    const result=await request('/'+encodeURIComponent(ticket)+'/chat',{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({message:question,specialty:el('specialtyField').hidden?'auto':el('chatSpecialty').value,history:chatThread.questions,use_gemini:el('chatGemini').checked})
+    });
+    appendChat(result.agent,result.reply,'agent',result.links||[]);
+    chatThread.questions=[...chatThread.questions,question].slice(-4);
+    input.value='';el('chatStatus').textContent=result.source==='records'?'Answered from saved records.':'';
+  }catch(error){el('chatStatus').textContent=error.message;}
+  finally{chatBusy=false;btn.disabled=false;el('chatTicket').disabled=false;input.focus();}
+});
+function renderManagerQueue(container,tickets,features){
+  container.replaceChildren();
+  const grid=document.createElement('div');grid.className='queue-grid';
+  const left=document.createElement('section');left.className='queue-list card';
+  const right=document.createElement('section');right.className='ticket-detail card';right.id='selected-detail';
+  const bar=document.createElement('div');bar.className='queue-tools';
+  const title=document.createElement('h2');title.textContent='Queue';bar.append(title);
+  const filters=document.createElement('div');filters.className='queue-filter';
+  for(const [key,label] of [['waiting','Waiting'],['all','All']]){
+    const f=document.createElement('button');f.type='button';f.className='quiet';f.textContent=label;f.setAttribute('aria-pressed',String(queueFilter===key));
+    f.addEventListener('click',()=>{queueFilter=key;renderManagerQueue(container,tickets,features)});filters.append(f);
+  }
+  bar.append(filters);left.append(bar);grid.append(left,right);container.append(grid);
+  const shown=queueFilter==='waiting'?tickets.filter(waitStatus):tickets;
+  if(!shown.length){line(left,'No tickets in this view.');line(right,'Choose All or refresh to see other tickets.');return;}
+  const selected=shown.find(t=>t.id===selectedTicket)||shown.find(t=>t.id==='WO-PORTAL-DEMO-HVAC204')||shown[0];selectedTicket=selected.id;
+  let selectedStateChip;
+  for(const t of shown){
+    const item=document.createElement('div');item.className='queue-choice'+(t.id===selected.id?' selected':'');
+    const button=document.createElement('button');button.type='button';button.textContent=shortTitle(t);
+    button.setAttribute('aria-controls',right.id);button.setAttribute('aria-pressed',String(t.id===selected.id));
+    button.addEventListener('click',()=>{
+      selectedTicket=t.id;
+      if(!el('chatTicket').disabled&&!chatBusy&&el('chatTicket').value!==t.id){resetGuide();el('chatTicket').value=t.id;chatThread={ticket:'',questions:[]};el('chatLog').replaceChildren();}
+      renderManagerQueue(container,tickets,features);
+    });
+    const chip=ticketChip(t.status);if(t.id===selected.id)selectedStateChip=chip;
+    item.append(button,chip);line(item,t.id+' · '+(categoryLabels[t.category]||t.category));left.append(item);
+  }
+  const code=document.createElement('small');code.textContent=selected.id;
+  const heading=document.createElement('h2');heading.textContent=shortTitle(selected);
+  const topChip=ticketChip(selected.status);right.append(code,heading,topChip);
+  line(right,selected.location+' · Requested by '+(selected.owner||'Not recorded'));
+  line(right,selected.description);
+  if(selected.routing_reason)line(right,selected.routing_reason);
+  const feedback=document.createElement('p');feedback.className='review-feedback';feedback.setAttribute('role','status');
+  managerReview(right,right,selected,feedback,state=>{
+    selected.status=state;
+    for(const chip of [selectedStateChip,topChip]){chip.dataset.state=state;chip.textContent=statusLabels[state]||state;}
+    renderManagerOverview(tickets,features);
+  },features).refresh();
+}
+async function load(){
+  const data=await request('');
+  const manager=data.role==='manager';
+  document.body.classList.toggle('employee-layout',!manager);
+  el('signOut').hidden=data.session_signout!==true;
+  el('role').textContent=manager?'Manager':'Employee';
+  el('pageTitle').textContent=manager?'Ticket review':'Report a facilities issue';
+  el('intro').textContent=manager?'Approve, hold or reject work. Each decision applies to the exact version you reviewed.':'Tell us what is wrong and where. A facilities manager reviews every request.';
+  el('sidebar').hidden=!manager;el('managerOverview').hidden=!manager;
+  el('employee').hidden=manager;el('queueTitle').textContent=manager?'Facilities queue':'My requests';
+  if(manager){
+    ledgerMetric=await readLedgerMetrics(data.features);
+    renderManagerOverview(data.tickets,data.features);renderManagerQueue(el('queue'),data.tickets,data.features);renderChat(data);return;
+  }
+  if(!catalog)await loadCatalog();
+  const rows=el('queue');rows.replaceChildren();
+  for(const t of data.tickets){
+    const card=document.createElement('article');card.className='ticket';line(card,shortTitle(t));card.append(ticketChip(t.status));
+    line(card,t.id+' · '+t.location);card.lastChild.className='meta';
+    const stages=document.createElement('div');stages.className='progress';
+    const reviewed=['approved_diagnosis_pending','approved_followup_pending','work_verified','rejected'].includes(t.status);
+    for(const [label,state] of [['Submitted','done'],['Manager review',reviewed?'done':waitStatus(t)?'active':''],['Work verified',t.status==='work_verified'?'done':'']]){
+      const step=document.createElement('span');step.className='step '+state;step.textContent=(state==='done'?'✓ ':'')+label;stages.append(step);
+    }
+    card.append(stages);
+    const hint={
+      paused_for_approval:'Next: a manager reviews the request.',
+      approved_diagnosis_pending:'The diagnostic visit still needs to be arranged.',
+      approved_followup_pending:'Facilities is following up.',
+      rejected:'The request was not approved.',
+      work_verified:'Facilities verified completion.'
+    };
+    if(hint[t.status])line(card,hint[t.status]);
+    rows.append(card);
+  }
+  if(!data.tickets.length)line(rows,'No requests yet.');
+  line(rows,'Costs, quotes and vendor details are visible to managers only.');
+  renderChat(data);
+}
+el('intake').addEventListener('submit', async e => {
+  e.preventDefault();
+  const button = e.target.querySelector('button'); button.disabled = true;
+  try {
+    const ticket = await request('', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({
+      building:el('building').value, category:el('category').value,
+      location_id:el('location').value, description:el('description').value
+    })});
+    e.target.reset();
+    syncIssues();
+    say('Saved ' + ticket.id + '. ' + (statusLabels[ticket.status] || ticket.status) + '.');
+    try { await load(); } catch { say('Saved ' + ticket.id + '. Use Refresh tickets to reload the list.'); }
+  } catch (e) { say(e.message); } finally { button.disabled = !el('location').value; }
+});
+el('refresh').addEventListener('click', () => load().catch(e => say(e.message)));
+el('signOut').addEventListener('click', async () => {
+  const button = el('signOut');
+  if (button.hidden || button.disabled) return;
+  button.disabled = true;
+  try {
+    const response = await fetch('/portal/api/session/logout', {
+      method:'POST', credentials:'same-origin', cache:'no-store', redirect:'error',
+      headers:{'Content-Type':'application/json'}, body:'{}'
+    });
+    if (!response.ok) throw Error('Sign-out did not succeed.');
+    window.location.replace('/portal/login');
+  } catch {
+    say('Could not sign out. Please try again.');
+    button.disabled = false;
+  }
+});
+load().catch(e => say(e.message));
+</script></body></html>

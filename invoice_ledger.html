@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Invoice ledger | Facilities</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+body{font:16px system-ui;background:#f4f7fb;color:#152641;margin:0}main{max-width:1100px;margin:2rem auto;padding:0 1rem}
+section{background:white;border:1px solid #d1deef;padding:1rem;margin:1rem 0;border-radius:.7rem}input,button{font:inherit;padding:.45rem;margin:.2rem}
+button{background:#174776;color:white;border:0;border-radius:.3rem;cursor:pointer}button:disabled{opacity:.5}table{border-collapse:collapse;width:100%}td,th{padding:.55rem;border-bottom:1px solid #dde4ef;text-align:left}thead{background:#eff5fa}.scroll{overflow:auto}
+</style>
+<main>
+<a href="/portal">Facilities queue</a><h1>Invoice ledger</h1>
+<p>Fictional records only. <strong>Simulated paid</strong> is not a real payment.</p>
+<p id="invoiceFocus" hidden>Showing invoice <strong id="invoiceFocusId"></strong>. <a href="/portal/ledger">Show all invoices</a></p>
+<section><form id="import"><label>Invoice specialist review ID <input id="review" required></label><button>Add to ledger</button></form><p id="message" role="status"></p></section>
+<section><form id="filter"><label>Paid from <input type="date" id="start"></label><label>through <input type="date" id="end"></label><button>Show total</button></form>
+<h2><span id="totalLabel">Simulated paid:</span> <span id="total">$0.00</span></h2>
+<label><input type="checkbox" id="verified"> I verified the fictional work for the invoice I am about to approve.</label>
+<div class="scroll"><table><thead><tr><th>Invoice</th><th>Work order</th><th>Description</th><th>Amount</th><th>Quote</th><th>Status</th><th>Action</th></tr></thead><tbody id="rows"></tbody></table></div>
+</section><section><h2>History</h2><ul id="history"></ul></section>
+</main><script>
+const $=id=>document.getElementById(id), url='/portal/api/invoice-ledger', msg=$('message');
+const money=c=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(c/100);
+const invoiceParams = new URLSearchParams(window.location.search).getAll('invoice');
+const focusedInvoice = invoiceParams.length === 1 && /^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/.test(invoiceParams[0])
+ ? invoiceParams[0] : null;
+const invalidInvoiceFocus = invoiceParams.length > 0 && !focusedInvoice;
+if(focusedInvoice){
+ $('invoiceFocus').hidden=false; $('invoiceFocusId').textContent=focusedInvoice;
+ $('totalLabel').textContent='Simulated paid for this invoice:';
+}
+const labels={pending_review:'Pending review',hold_mismatch:'On hold: amount mismatch',correction_requested:'Correction requested (not sent)',approved:'Approved, not paid',simulated_paid:'Simulated paid',approved_demo_work_verified:'Approved; demo work verified'};
+async function request(path, body){
+ const options=body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store'};
+ const r=await fetch(path,options), data=await r.json();
+ if(!r.ok)throw Error(typeof data.detail==='string'?data.detail:'Check the review ID and date range.');
+ return data;
+}
+function cell(tr,value){const td=document.createElement('td');td.textContent=value;tr.append(td);return td}
+async function refresh(){
+ if(invalidInvoiceFocus)throw Error('This invoice link is not valid. Open the ledger without an invoice filter.');
+ const q=new URLSearchParams();
+ for(const k of ['start','end'])if($(k).value)q.set(k,$(k).value);
+ if(focusedInvoice)q.set('invoice',focusedInvoice);
+ const data=await request(url+'?'+q);
+ const invoices=data.invoices.filter(row=>!focusedInvoice || row.id===focusedInvoice);
+ const history=data.history.filter(event=>!focusedInvoice || event.invoice===focusedInvoice);
+ const focusedTotal=invoices.reduce((sum,row)=>{
+  const day=typeof row.paid_at==='string'?row.paid_at.slice(0,10):'';
+  return sum+((row.status==='simulated_paid' && day && (!$('start').value || day >= $('start').value)
+    && (!$('end').value || day <= $('end').value)) ? row.cents : 0);
+ },0);
+ $('total').textContent=money(focusedInvoice ? focusedTotal : data.paid_total_cents);
+ $('rows').replaceChildren();$('history').replaceChildren();
+ if(focusedInvoice && invoices.length===0){
+  const empty=document.createElement('tr'); const content=cell(empty,'No saved invoice matches this link.');
+  content.colSpan=7; $('rows').append(empty);
+ }
+ for(const row of invoices){
+  const tr=document.createElement('tr');
+  for(const v of [row.id,row.work_order,row.description,money(row.cents),money(row.approved_cents),labels[row.status]||row.status])cell(tr,v);
+  const actions=cell(tr,'');
+  const action=row.status==='pending_review'?'approve':row.status==='approved'?'simulate_paid':
+    row.status==='hold_mismatch'?'request_correction':null;
+  if(action){
+   let reason;
+   if(action==='request_correction'){
+    const label=document.createElement('label'); label.textContent='Reason for correction (local note only) ';
+    reason=document.createElement('input'); reason.type='text'; reason.maxLength=500;
+    reason.setAttribute('required',''); label.append(reason); actions.append(label);
+   }
+   const b=document.createElement('button'); b.type='button';
+   b.textContent=action==='approve'?'Approve':action==='simulate_paid'?'Record simulated payment':'Request correction';
+   b.addEventListener('click',async()=>{
+    const note=reason?.value.trim() || '';
+    if(action==='request_correction' && !note){
+     msg.textContent='Enter a reason before recording the correction request.'; reason.focus(); return;
+    }
+    b.disabled=true;
+    try{
+     const payload=action==='request_correction'?{action,revision:row.revision,reason:note}
+       :{action,revision:row.revision,work_verified_for_demo:$('verified').checked};
+     await request(url+'/'+encodeURIComponent(row.id)+'/decision',payload);
+     msg.textContent=action==='approve'?'Approved. No payment recorded.':
+       action==='simulate_paid'?'Simulated payment recorded. No money moved.':'Correction requested in the ledger. Nothing was sent.';
+     $('verified').checked=false;await refresh();
+    }catch(e){msg.textContent=e.message;b.disabled=false;}
+   });
+   actions.append(b);
+  }
+  $('rows').append(tr);
+ }
+ for(const e of history){const li=document.createElement('li');li.textContent=e.invoice+' | '+(labels[e.status]||e.status)+' | '+e.actor+' | '+e.at_utc+(typeof e.reason==='string' && e.reason.trim()?' | '+e.reason:'');$('history').append(li);}
+}
+$('filter').addEventListener('submit',e=>{e.preventDefault();refresh().catch(e=>msg.textContent=e.message)});
+$('import').addEventListener('submit',async e=>{e.preventDefault();try{await request(url+'/import',{review_id:$('review').value.trim()});msg.textContent='Review saved to the ledger.';await refresh();}catch(e){msg.textContent=e.message}});
+refresh().catch(e=>msg.textContent=e.message);
+</script></html>

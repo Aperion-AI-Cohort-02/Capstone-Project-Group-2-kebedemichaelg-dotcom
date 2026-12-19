@@ -1,0 +1,97 @@
+{
+  "buildings": {
+    "a": {
+      "label": "Building A",
+      "issues": {
+        "hvac": {
+          "ahu-204": "Room 204 / air handler"
+        },
+        "plumbing": {
+          "room-204": "Room 204",
+          "lobby": "Lobby"
+        },
+        "electrical": {
+          "room-204": "Room 204",
+          "lobby": "Lobby"
+        },
+        "building": {
+          "room-204": "Room 204",
+          "lobby": "Lobby"
+        },
+        "elevator": {
+          "el-01": "Passenger elevator EL-01"
+        },
+        "inspections": {
+          "el-01": "Passenger elevator EL-01",
+          "ahu-204": "Room 204 / air handler"
+        },
+        "pest": {
+          "lobby": "Lobby / PEST-A"
+        }
+      }
+    },
+    "b": {
+      "label": "Building B",
+      "issues": {
+        "hvac": {
+          "suite-104": "Suite 104"
+        },
+        "plumbing": {
+          "suite-104": "Suite 104"
+        },
+        "electrical": {
+          "suite-104": "Suite 104"
+        },
+        "building": {
+          "entrance": "Main entrance"
+        },
+        "generator": {
+          "gen-b01": "Generator GEN-B01"
+        },
+        "inspections": {
+          "gen-b01": "Generator GEN-B01"
+        }
+      }
+    },
+    "c": {
+      "label": "Building C",
+      "issues": {
+        "hvac": {
+          "room-301": "Room 301"
+        },
+        "plumbing": {
+          "room-301": "Room 301"
+        },
+        "electrical": {
+          "room-301": "Room 301"
+        },
+        "building": {
+          "room-301": "Room 301"
+        },
+        "elevator": {
+          "el-c01": "Passenger elevator EL-C01"
+        },
+        "generator": {
+          "gen-c01": "Generator GEN-C01"
+        },
+        "inspections": {
+          "el-c01": "Passenger elevator EL-C01",
+          "gen-c01": "Generator GEN-C01"
+        },
+        "pest": {
+          "lobby": "Lobby"
+        }
+      }
+    }
+  },
+  "issue_labels": {
+    "hvac": "HVAC and temperature",
+    "plumbing": "Plumbing",
+    "electrical": "Electrical and lighting",
+    "building": "Building repairs",
+    "inspections": "Maintenance and inspections",
+    "elevator": "Elevator",
+    "generator": "Generator and backup power",
+    "pest": "Pest control"
+  }
+}

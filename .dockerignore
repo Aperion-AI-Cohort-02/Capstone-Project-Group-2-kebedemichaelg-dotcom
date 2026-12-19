@@ -1,0 +1,17 @@
+.git
+.vscode
+.venv
+**/.venv
+**/__pycache__
+**/.pytest_cache
+.env
+.env.*
+**/.env
+.layout-b-backend.env
+.layout-b-compose.env
+.facilities-data
+**/*.sqlite*
+**/*.db
+**/*.db-*
+docs
+eval

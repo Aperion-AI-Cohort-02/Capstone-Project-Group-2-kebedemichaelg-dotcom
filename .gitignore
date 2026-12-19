@@ -7,3 +7,12 @@ checkpoints.sqlite
 checkpoints.sqlite-shm
 checkpoints.sqlite-wal
 desktop.ini
+.facilities-data/
+
+# Layout B local settings and generated databases
+.layout-b-backend.env
+.layout-b-compose.env
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.db

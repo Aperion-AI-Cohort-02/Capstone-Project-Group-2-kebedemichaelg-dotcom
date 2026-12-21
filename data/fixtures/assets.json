@@ -1,0 +1,10 @@
+[
+  {"asset_id": "RTU-1",    "site_id": "MP", "type": "rooftop unit",       "serves": "floors 1-2",         "covered": true},
+  {"asset_id": "RTU-2",    "site_id": "MP", "type": "rooftop unit",       "serves": "floors 3-4",         "covered": true},
+  {"asset_id": "AHU-3",    "site_id": "MP", "type": "air handler",        "serves": "floor 3",            "covered": true},
+  {"asset_id": "CRAC-B1",  "site_id": "MP", "type": "server room cooling","serves": "room B1-SERVER",     "covered": false,
+   "note": "Excluded by §7: out-of-contract repair needs a quote (case #13, #33)."},
+  {"asset_id": "SPLIT-210","site_id": "MP", "type": "tenant split unit",  "serves": "room 210",           "covered": false},
+  {"asset_id": "RA-RTU-1", "site_id": "RA", "type": "rooftop unit",       "serves": "Riverside Annex",    "covered": false,
+   "note": "Different site, not on HVAC-2026 (case #2, #21)."}
+]

@@ -1,0 +1,11 @@
+[
+  {"visit_id": "PM-2026-Q1", "contract_clause": "HVAC-2026-MSA §4.1", "due_month": "2026-03",
+   "assets": ["RTU-1", "RTU-2", "AHU-3"], "completed_on": "2026-03-12", "work_order_id": "WO-PM-Q1"},
+  {"visit_id": "PM-2026-Q2", "contract_clause": "HVAC-2026-MSA §4.1", "due_month": "2026-06",
+   "assets": ["RTU-1", "RTU-2", "AHU-3"], "completed_on": "2026-06-09", "work_order_id": "WO-PM-Q2"},
+  {"visit_id": "PM-2026-Q3", "contract_clause": "HVAC-2026-MSA §4.1", "due_month": "2026-09",
+   "assets": ["RTU-1", "RTU-2", "AHU-3"], "completed_on": "2026-09-15", "work_order_id": "WO-PM-Q3"},
+  {"visit_id": "PM-2026-Q4", "contract_clause": "HVAC-2026-MSA §4.1", "due_month": "2026-12",
+   "assets": ["RTU-1", "RTU-2", "AHU-3"], "completed_on": null, "work_order_id": null,
+   "note": "Due now and no work order yet: the 'routine service comes due' entry point (case #9, #10, #43)."}
+]

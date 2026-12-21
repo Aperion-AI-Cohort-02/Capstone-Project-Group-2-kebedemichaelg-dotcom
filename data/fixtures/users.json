@@ -1,0 +1,14 @@
+[
+  {"user_id": "mgr-1",   "name": "Facilities Manager (demo)",  "role": "manager",        "active": true},
+  {"user_id": "mgr-old", "name": "Former Manager (demo)",      "role": "manager",        "active": false,
+   "note": "Left the role; approvals must be refused (case #26)."},
+  {"user_id": "fac-1",   "name": "Facilities Technician (demo)","role": "facilities",    "active": true},
+  {"user_id": "fin-1",   "name": "Finance Analyst (demo)",     "role": "finance",        "active": true},
+  {"user_id": "con-1",   "name": "Contract Owner (demo)",      "role": "contract_owner", "active": true},
+  {"user_id": "emp-101", "name": "Employee 101", "role": "employee", "active": true},
+  {"user_id": "emp-102", "name": "Employee 102", "role": "employee", "active": true},
+  {"user_id": "emp-103", "name": "Employee 103", "role": "employee", "active": true},
+  {"user_id": "emp-104", "name": "Employee 104", "role": "employee", "active": true},
+  {"user_id": "emp-105", "name": "Employee 105", "role": "employee", "active": true},
+  {"user_id": "emp-106", "name": "Employee 106", "role": "employee", "active": true}
+]

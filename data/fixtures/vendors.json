@@ -1,0 +1,10 @@
+[
+  {"vendor_id": "V-COOLAIR", "name": "CoolAir Mechanical Services", "approved": true,
+   "contacts": ["service@coolair.example", "billing@coolair.example"],
+   "phone_on_file": "555-0100", "remit_to": "ACCT-COOLAIR-4471",
+   "note": "HVAC-2026 contractor."},
+  {"vendor_id": "V-SUMMIT", "name": "Summit Building Controls", "approved": true,
+   "contacts": ["projects@summitcontrols.example"],
+   "phone_on_file": "555-0142", "remit_to": "ACCT-SUMMIT-0923",
+   "note": "Controls upgrade vendor (CapEx). No HVAC service contract."}
+]

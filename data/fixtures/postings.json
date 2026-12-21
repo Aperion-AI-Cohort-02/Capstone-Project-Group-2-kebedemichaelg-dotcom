@@ -1,0 +1,10 @@
+[
+  {"vendor_id": "V-COOLAIR", "invoice_number": "INV-2026-0312", "work_order_id": "WO-PM-Q1",
+   "amount": "2400.00", "category": "opex", "period": "2026-03", "posted_at": "2026-03-20T15:00:00"},
+  {"vendor_id": "V-COOLAIR", "invoice_number": "INV-2026-0610", "work_order_id": "WO-PM-Q2",
+   "amount": "2400.00", "category": "opex", "period": "2026-06", "posted_at": "2026-06-18T15:00:00"},
+  {"vendor_id": "V-COOLAIR", "invoice_number": "INV-2026-0916", "work_order_id": "WO-PM-Q3",
+   "amount": "2400.00", "category": "opex", "period": "2026-09", "posted_at": "2026-09-24T15:00:00"},
+  {"vendor_id": "V-SUMMIT", "invoice_number": "SBC-1187", "work_order_id": "WO-CAP-01",
+   "amount": "6500.00", "category": "capex", "period": "2026-04", "posted_at": "2026-04-28T15:00:00"}
+]

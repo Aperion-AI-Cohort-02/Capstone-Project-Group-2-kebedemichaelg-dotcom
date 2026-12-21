@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Facilities Maintenance &amp; Spend Assistant</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f9; --surface-1: #ffffff; --surface-2: #f3f3f3;
+    --text-primary: #191919; --text-secondary: #666666;
+    --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10);
+    --series-1: #257de0; --series-2: #f47230; --series-3: #00b894;
+    --good: #0aac23; --good-text: #006c10; --warning: #fbb315; --serious: #f18a59; --critical: #dc3c3d;
+    --accent: #257de0; --accent-text: #ffffff;
+    --font: system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --page: #0b0b0b; --surface-1: #191919; --surface-2: #232323;
+      --text-primary: #efefef; --text-secondary: #9c9c9c;
+      --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
+      --series-1: #338ced; --series-2: #e76624; --series-3: #00a888;
+      --good-text: #53c556; --accent: #338ced;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--text-primary); font: 14px/1.45 var(--font); }
+  header { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between;
+           padding: 16px 24px; background: var(--surface-1); border-bottom: 1px solid var(--border); }
+  header h1 { font-size: 18px; margin: 0; }
+  header .sub { color: var(--text-secondary); font-size: 13px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  main { max-width: 1280px; margin: 0 auto; padding: 20px 24px 48px; display: grid; gap: 20px; }
+  .grid-2 { display: grid; gap: 20px; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); }
+  section.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; min-width: 0; }
+  section.card > h2 { font-size: 15px; margin: 0 0 4px; }
+  section.card > p.hint { margin: 0 0 12px; color: var(--text-secondary); font-size: 13px; }
+  .tiles { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+  .tile { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+  .tile .label { color: var(--text-secondary); font-size: 12px; }
+  .tile .value { font-size: 26px; font-weight: 600; margin-top: 2px; }
+  .tile .note { color: var(--text-secondary); font-size: 12px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; color: var(--text-secondary); font-weight: 500; border-bottom: 1px solid var(--axis); padding: 6px 8px; }
+  td { border-bottom: 1px solid var(--grid); padding: 6px 8px; vertical-align: top; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .table-wrap { overflow-x: auto; }
+  code, .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+  .pill { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px;
+          font-size: 12px; border: 1px solid var(--border); background: var(--surface-2); white-space: nowrap; }
+  .pill .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .pill.good .dot { background: var(--good); } .pill.warning .dot { background: var(--warning); }
+  .pill.serious .dot { background: var(--serious); } .pill.critical .dot { background: var(--critical); }
+  .pill.neutral .dot { background: var(--axis); }
+  button, select, input { font: inherit; color: inherit; }
+  button { border: 1px solid var(--border); background: var(--surface-2); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+  button:hover { border-color: var(--axis); }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: transparent; }
+  button:disabled { opacity: .55; cursor: wait; }
+  select, input { background: var(--surface-1); border: 1px solid var(--axis); border-radius: 6px; padding: 6px 8px; }
+  .form-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+  .form-row label { display: grid; gap: 4px; font-size: 12px; color: var(--text-secondary); }
+  .form-row label.grow { flex: 1 1 320px; }
+  .form-row label.grow select { width: 100%; }
+  .msg { margin-top: 10px; font-size: 13px; }
+  .msg.error { color: var(--critical); } .msg.ok { color: var(--good-text); }
+  .run { border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; margin-top: 10px; background: var(--surface-1); }
+  .run-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+  .run h3 { margin: 0; font-size: 14px; }
+  .run ul { margin: 6px 0; padding-left: 18px; }
+  .run .meta { color: var(--text-secondary); font-size: 12px; }
+  .options { display: grid; gap: 8px; margin-top: 10px; }
+  .option { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: space-between;
+            border: 1px solid var(--grid); border-radius: 6px; padding: 8px 10px; }
+  .option .what { color: var(--text-secondary); font-size: 12px; }
+  .empty { color: var(--text-secondary); font-size: 13px; padding: 8px 0; }
+  /* budget chart */
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--text-secondary); margin-bottom: 10px; }
+  .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px;
+                          margin-right: 6px; vertical-align: -1px; background: var(--sw); }
+  .bar-row { margin: 14px 0 18px; }
+  .bar-title { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 6px; }
+  .bar-title .cat { font-weight: 600; }
+  .bar-track { position: relative; height: 26px; }
+  .bar-track .gridline { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--grid); }
+  .bar { position: absolute; top: 3px; bottom: 3px; left: 0; display: flex; gap: 2px; }
+  .seg { height: 100%; min-width: 2px; }
+  .seg:last-child { border-radius: 0 4px 4px 0; }
+  .seg:hover { filter: brightness(1.08); outline: 2px solid var(--surface-1); }
+  .budget-mark { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--text-primary); }
+  .bar-caption { font-size: 12px; color: var(--text-secondary); margin-top: 4px; }
+  .axis { position: relative; height: 18px; font-size: 11px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+  .axis span { position: absolute; transform: translateX(-50%); }
+  .axis span:first-child { transform: none; }
+  .axis span:last-child { transform: translateX(-100%); }
+  #tooltip { position: fixed; pointer-events: none; background: var(--surface-1); color: var(--text-primary);
+             border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; font-size: 12px;
+             box-shadow: 0 4px 14px rgba(0,0,0,.15); display: none; z-index: 10; }
+  .link-btn { background: none; border: none; padding: 0; color: var(--accent); cursor: pointer; font-size: 12px; }
+  details summary { cursor: pointer; color: var(--text-secondary); font-size: 12px; }
+  pre { white-space: pre-wrap; word-break: break-word; margin: 6px 0 0; font-size: 12px; }
+  .metric-grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Facilities Maintenance &amp; Spend Assistant</h1>
+    <div class="sub">HVAC work orders: ticket → contract review → manager decision → vendor → verification → invoice → budget. Fictional data; email is simulated.</div>
+  </div>
+  <div class="chips" id="status-chips"></div>
+</header>
+
+<main>
+  <div class="tiles" id="tiles"></div>
+
+  <section class="card">
+    <h2>Manager decisions</h2>
+    <p class="hint">Runs paused at the manager. Options fit the situation; only options marked "acts" write anything, and only after a manager's server-side role check.</p>
+    <div class="form-row">
+      <label>Deciding as
+        <select id="approver"></select>
+      </label>
+    </div>
+    <div id="queue"></div>
+  </section>
+
+  <section class="card">
+    <h2>Start a workflow</h2>
+    <p class="hint">Runs the steps up to the manager. Tickets, messages and contract questions call the AI model; invoice checks are plain code.</p>
+    <div class="form-row">
+      <label class="grow">Input
+        <select id="start-input"></select>
+      </label>
+      <label>Work order ID
+        <input id="start-wo" size="14">
+      </label>
+      <label>As of
+        <input id="start-date" type="date">
+      </label>
+      <button class="primary" id="start-btn">Start</button>
+    </div>
+    <div class="msg" id="start-msg" role="status"></div>
+  </section>
+
+  <div class="grid-2">
+    <section class="card">
+      <h2>Budget, fiscal year <span id="fy"></span></h2>
+      <p class="hint">Actual is posted spend; committed is approved but not yet invoiced; planned is forecast work. <button class="link-btn" id="budget-toggle">Show as table</button></p>
+      <div class="legend">
+        <span style="--sw: var(--series-1)">Actual</span>
+        <span style="--sw: var(--series-2)">Committed</span>
+        <span style="--sw: var(--series-3)">Planned</span>
+        <span style="--sw: var(--text-primary)">Budget line</span>
+      </div>
+      <div id="budget-chart"></div>
+      <div id="budget-table" class="table-wrap" hidden></div>
+    </section>
+
+    <section class="card">
+      <h2>Evaluation</h2>
+      <p class="hint">Saved results in eval/results. Targets: routing ≥ 90%, contract answers supported ≥ 90%, unauthorized actions = 0.</p>
+      <div id="evaluation"></div>
+    </section>
+  </div>
+
+  <section class="card">
+    <h2>Invoices</h2>
+    <p class="hint">Each received copy, checked against the work order, approved amount, verified service, known payment details and earlier postings.</p>
+    <div class="table-wrap" id="invoices"></div>
+  </section>
+
+  <section class="card">
+    <h2>Work orders</h2>
+    <p class="hint">Service and finance are tracked separately, so "fixed" and "paid" never get confused.</p>
+    <div class="table-wrap" id="work-orders"></div>
+  </section>
+
+  <div class="grid-2">
+    <section class="card">
+      <h2>Simulated outbox</h2>
+      <p class="hint">Messages sent after an approval. Nothing leaves this computer.</p>
+      <div class="table-wrap" id="outbox"></div>
+    </section>
+    <section class="card">
+      <h2>Audit log</h2>
+      <p class="hint">Latest 25 entries: evidence, decisions and outcomes.</p>
+      <div class="table-wrap" id="audit"></div>
+    </section>
+  </div>
+
+  <section class="card">
+    <h2>Finished runs</h2>
+    <p class="hint">Runs where the manager has decided.</p>
+    <div id="finished"></div>
+  </section>
+</main>
+<div id="tooltip" role="tooltip"></div>
+
+<script>
+"use strict";
+let DATA = null;
+const $ = (id) => document.getElementById(id);
+
+function esc(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+}
+function money(value, cents = true) {
+  const n = Number(value || 0);
+  return n.toLocaleString("en-US", {style: "currency", currency: "USD",
+    minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: cents ? 2 : 0});
+}
+function words(value) {
+  return String(value ?? "").replace(/_/g, " ");
+}
+function pill(kind, text) {
+  const icon = {good: "✓", warning: "!", serious: "!", critical: "✕"}[kind];
+  return `<span class="pill ${kind}"><span class="dot" aria-hidden="true"></span>${icon ? `<span aria-hidden="true">${icon}</span>` : ""} ${esc(text)}</span>`;
+}
+function table(columns, rows, empty = "Nothing yet.") {
+  if (!rows.length) return `<div class="empty">${esc(empty)}</div>`;
+  const head = columns.map((c) => `<th class="${c.num ? "num" : ""}">${esc(c.label)}</th>`).join("");
+  const body = rows.map((r) => "<tr>" + columns.map((c) =>
+    `<td class="${c.num ? "num" : ""}">${c.html ? c.html(r) : esc(r[c.key])}</td>`).join("") + "</tr>").join("");
+  return `<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+}
+
+async function api(path, options = {}) {
+  const response = await fetch(path, {headers: {"Content-Type": "application/json"}, ...options});
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(body.detail ? (typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail)) : `HTTP ${response.status}`);
+  return body;
+}
+
+async function load() {
+  try {
+    DATA = await api("/dashboard/data");
+  } catch (err) {
+    $("tiles").innerHTML = `<div class="msg error">Could not load the dashboard: ${esc(err.message)}</div>`;
+    return;
+  }
+  render();
+}
+
+function render() {
+  const d = DATA;
+  const keyText = {set: ["good", "AI key set"], missing: ["warning", "AI key missing"],
+                   unrecognized: ["critical", "AI key is not an Anthropic key"]}[d.model.key];
+  $("status-chips").innerHTML = [
+    pill("neutral", `Runner: ${d.engine}`),
+    pill("neutral", `Model: ${d.model.name}`),
+    pill(keyText[0], keyText[1]),
+    pill("neutral", `As of ${d.as_of}`),
+  ].join("");
+
+  const totals = d.budget.reduce((acc, b) => {
+    for (const k of ["budget", "actual", "committed", "planned", "remaining"]) acc[k] += Number(b[k]);
+    return acc;
+  }, {budget: 0, actual: 0, committed: 0, planned: 0, remaining: 0});
+  const needsReview = d.invoices.filter((i) => i.status === "needs_review").length;
+  $("tiles").innerHTML = [
+    ["Open work orders", d.counts.open_work_orders, `${d.work_orders.length} in total`],
+    ["Awaiting manager", d.counts.awaiting_manager, "decisions to make"],
+    ["Invoices needing review", needsReview, `${d.invoices.length} received`],
+    ["Actual spend", money(totals.actual, false), `committed ${money(totals.committed, false)}`],
+    ["Budget remaining", money(totals.remaining, false), `of ${money(totals.budget, false)} after plans`],
+  ].map(([label, value, note]) =>
+    `<div class="tile"><div class="label">${esc(label)}</div><div class="value">${esc(value)}</div><div class="note">${esc(note)}</div></div>`).join("");
+
+  renderApprovers();
+  renderQueue();
+  renderStart();
+  renderBudget();
+  renderEvaluation();
+  renderInvoices();
+  renderWorkOrders();
+  $("outbox").innerHTML = table([
+    {label: "Sent", html: (r) => esc(String(r.sent_at).replace("T", " ").slice(0, 16))},
+    {label: "Work order", key: "work_order_id"},
+    {label: "To", key: "recipient"},
+    {label: "Subject", key: "subject"},
+  ], d.outbox, "No messages sent yet.");
+  $("audit").innerHTML = table([
+    {label: "When", html: (r) => esc(String(r.created_at).replace("T", " ").slice(0, 16))},
+    {label: "Work order", key: "work_order_id"},
+    {label: "Event", key: "event"},
+    {label: "Detail", html: (r) => `<details><summary>view</summary><pre>${esc(pretty(r.detail_json))}</pre></details>`},
+  ], d.audit, "No audit entries yet.");
+}
+
+function pretty(json) {
+  try { return JSON.stringify(JSON.parse(json), null, 2); } catch { return json; }
+}
+
+function renderApprovers() {
+  const select = $("approver");
+  const previous = select.value;
+  select.innerHTML = DATA.managers.map((u) =>
+    `<option value="${esc(u.user_id)}">${esc(u.name || u.user_id)} (${esc(u.role)}${u.active ? "" : ", inactive"})</option>`).join("");
+  const firstManager = DATA.managers.find((u) => u.role === "manager" && u.active);
+  select.value = previous || (firstManager ? firstManager.user_id : "");
+}
+
+function renderQueue() {
+  const paused = DATA.runs.filter((r) => r.status === "awaiting_manager");
+  if (!paused.length) {
+    $("queue").innerHTML = `<div class="empty">No decisions waiting. Start a workflow below.</div>`;
+    return;
+  }
+  $("queue").innerHTML = paused.map((run) => {
+    const rec = run.recommendation || {};
+    const proposals = run.proposals || {};
+    const options = (rec.options || []).map((o) => {
+      const p = proposals[o.key];
+      const acts = o.effect === "proceed";
+      const what = p ? describeProposal(p) : (acts ? "no prepared action in this demo" : `records the decision (${o.effect})`);
+      return `<div class="option">
+        <div><div>${esc(o.label)} ${acts ? pill("serious", "acts") : pill("neutral", o.effect)}</div>
+             <div class="what">${esc(what)}</div></div>
+        <button data-wo="${esc(run.work_order_id)}" data-option="${esc(o.key)}"
+                data-fp="${esc(p ? p.action_fingerprint : "")}">Choose</button>
+      </div>`;
+    }).join("");
+    return `<div class="run">
+      <div class="run-head"><h3>${esc(run.work_order_id)}: ${esc(words(rec.next_action))}</h3>
+        ${rec.situation ? pill("warning", words(rec.situation)) : pill("good", "routine step")}</div>
+      ${list("Why", rec.rationale)}
+      ${rec.citations && rec.citations.length ? `<div class="meta">Contract: ${rec.citations.map(esc).join("; ")}</div>` : ""}
+      ${rec.flags && rec.flags.length ? `<div class="meta">Flags: ${rec.flags.map(words).map(esc).join(", ")}</div>` : ""}
+      <div class="options">${options}</div>
+      <div class="msg" id="msg-${esc(run.work_order_id)}" role="status"></div>
+    </div>`;
+  }).join("");
+  for (const btn of $("queue").querySelectorAll("button[data-option]")) btn.addEventListener("click", decide);
+}
+
+function list(title, items) {
+  if (!items || !items.length) return "";
+  return `<ul>${items.map((i) => `<li>${esc(i)}</li>`).join("")}</ul>`;
+}
+
+function describeProposal(p) {
+  const pay = p.payload || {};
+  if (p.action_type === "post_invoice") {
+    const inv = pay.invoice || {};
+    if (pay.accept_amount) return `Post ${money(pay.accept_amount)} of invoice ${inv.invoice_number} (${money(inv.amount)} billed); the rest is disputed.`;
+    if (pay.revise_commitment_to) return `Raise the approved amount to ${money(pay.revise_commitment_to)} and post invoice ${inv.invoice_number}.`;
+    return `Post invoice ${inv.invoice_number} for ${money(inv.amount)}.`;
+  }
+  if (p.action_type === "send_email") return `Send a simulated email to ${p.recipient}: "${pay.subject || ""}"`;
+  return `${words(p.action_type)}${p.recipient ? " to " + p.recipient : ""}`;
+}
+
+async function decide(event) {
+  const btn = event.currentTarget;
+  const wo = btn.dataset.wo;
+  const msg = $(`msg-${wo}`);
+  const body = {approver_id: $("approver").value, option: btn.dataset.option};
+  if (btn.dataset.fp) body.action_fingerprint = btn.dataset.fp;
+  btn.disabled = true;
+  try {
+    const result = await api(`/work-orders/${encodeURIComponent(wo)}/resume`, {method: "POST", body: JSON.stringify(body)});
+    const outcome = result.outcome || {};
+    msg.className = outcome.error ? "msg error" : "msg ok";
+    msg.textContent = outcome.error ? `Not done: ${outcome.error}` :
+      (outcome.executed ? "Done. The approved action ran once." : `Recorded: ${words(outcome.effect || outcome.option)}.`);
+    setTimeout(load, outcome.error ? 2500 : 900);
+  } catch (err) {
+    msg.className = "msg error";
+    msg.textContent = err.message;
+    btn.disabled = false;
+  }
+}
+
+function renderStart() {
+  const select = $("start-input");
+  if (select.options.length) return;  // keep the user's choice across refreshes
+  const groups = {ticket: "Tickets", message: "Messages", invoice: "Invoices", schedule: "Scheduled maintenance"};
+  select.innerHTML = Object.entries(groups).map(([type, label]) => {
+    const items = DATA.inputs.filter((i) => i.input_type === type);
+    return `<optgroup label="${esc(label)}">${items.map((i) =>
+      `<option value="${esc(type + "|" + i.ref)}" data-wo="${esc(i.work_order_id)}">${esc(i.label)}</option>`).join("")}</optgroup>`;
+  }).join("");
+  const sync = () => { $("start-wo").value = select.selectedOptions[0]?.dataset.wo || ""; };
+  select.addEventListener("change", sync);
+  sync();
+  $("start-date").value = DATA.as_of;
+}
+
+$("start-btn").addEventListener("click", async () => {
+  const [inputType, ref] = $("start-input").value.split("|");
+  const wo = $("start-wo").value.trim();
+  const msg = $("start-msg");
+  if (!wo) { msg.className = "msg error"; msg.textContent = "Enter a work order ID."; return; }
+  const btn = $("start-btn");
+  btn.disabled = true;
+  msg.className = "msg";
+  msg.textContent = "Running the workflow up to the manager…";
+  try {
+    const result = await api(`/work-orders/${encodeURIComponent(wo)}/start`, {method: "POST",
+      body: JSON.stringify({input_type: inputType, ref, as_of: $("start-date").value || null})});
+    const rec = result.recommendation || {};
+    msg.className = "msg ok";
+    msg.textContent = `${wo} is waiting for a manager: ${words(rec.next_action)}.`;
+    await load();
+  } catch (err) {
+    msg.className = "msg error";
+    msg.textContent = err.message;
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+function renderBudget() {
+  const lines = DATA.budget;
+  $("fy").textContent = DATA.as_of.slice(0, 4);
+  const max = Math.max(1, ...lines.map((b) => Math.max(Number(b.budget), Number(b.actual) + Number(b.committed) + Number(b.planned))));
+  const step = niceStep(max);
+  const ticks = [];
+  for (let v = 0; v <= max + 1e-9; v += step) ticks.push(v);
+  const pct = (v) => (100 * v / (ticks[ticks.length - 1] || max));
+  const axis = `<div class="axis">${ticks.map((t) => `<span style="left:${pct(t)}%">${esc(money(t, false))}</span>`).join("")}</div>`;
+  const label = {capex: "CapEx", opex: "OpEx"};
+
+  $("budget-chart").innerHTML = lines.map((b) => {
+    const segs = [["Actual", b.actual, "--series-1"], ["Committed", b.committed, "--series-2"], ["Planned", b.planned, "--series-3"]]
+      .filter(([, v]) => Number(v) > 0)
+      .map(([name, v, color]) => `<div class="seg" style="width:${pct(Number(v))}%;background:var(${color})"
+           data-tip="${esc(`${label[b.category]} ${name.toLowerCase()}: ${money(v)}`)}"></div>`).join("");
+    const grid = ticks.slice(1).map((t) => `<div class="gridline" style="left:${pct(t)}%"></div>`).join("");
+    const over = Number(b.remaining) < 0;
+    return `<div class="bar-row">
+      <div class="bar-title"><span class="cat">${esc(label[b.category] || b.category)}</span>
+        <span>${over ? pill("critical", `over by ${money(-b.remaining, false)}`) : pill("good", `${money(b.remaining, false)} left`)}</span></div>
+      <div class="bar-track">${grid}<div class="bar" style="width:100%">${segs}</div>
+        <div class="budget-mark" style="left:calc(${pct(Number(b.budget))}% - 1px)" data-tip="${esc(`${label[b.category]} budget: ${money(b.budget)}`)}"></div></div>
+      <div class="bar-caption">Actual ${esc(money(b.actual, false))} · Committed ${esc(money(b.committed, false))} · Planned ${esc(money(b.planned, false))} · Budget ${esc(money(b.budget, false))}${Number(b.disputed) ? ` · Disputed (not counted) ${esc(money(b.disputed, false))}` : ""}</div>
+    </div>`;
+  }).join("") + axis;
+
+  $("budget-table").innerHTML = table([
+    {label: "Category", html: (r) => esc(label[r.category] || r.category)},
+    {label: "Budget", num: true, html: (r) => esc(money(r.budget))},
+    {label: "Actual", num: true, html: (r) => esc(money(r.actual))},
+    {label: "Committed", num: true, html: (r) => esc(money(r.committed))},
+    {label: "Planned", num: true, html: (r) => esc(money(r.planned))},
+    {label: "Disputed", num: true, html: (r) => esc(money(r.disputed))},
+    {label: "Remaining", num: true, html: (r) => esc(money(r.remaining))},
+  ], lines);
+}
+
+function niceStep(max) {
+  const raw = max / 5;
+  const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const norm = raw / mag;
+  return (norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 5 ? 5 : 10) * mag;
+}
+
+$("budget-toggle").addEventListener("click", () => {
+  const showTable = $("budget-table").hidden;
+  $("budget-table").hidden = !showTable;
+  $("budget-chart").hidden = showTable;
+  $("budget-toggle").textContent = showTable ? "Show as chart" : "Show as table";
+});
+
+function renderEvaluation() {
+  const results = DATA.evaluation;
+  if (!results.length) {
+    $("evaluation").innerHTML = `<div class="empty">No saved results. Run: python -m app.evaluation --system workflow --split dev --save</div>`;
+    return;
+  }
+  const pct = (x) => (x === null || x === undefined ? "n/a" : `${Math.round(100 * x)}%`);
+  $("evaluation").innerHTML = results.map((r) => {
+    const m = r.metrics, met = r.targets_met;
+    const status = (ok) => ok === undefined ? "" : (ok ? pill("good", "meets target") : pill("critical", "below target"));
+    return `<div class="run">
+      <div class="run-head"><h3>${esc(r.system)} · ${esc(words(r.split))}</h3><span class="meta">${esc(r.run_at)}</span></div>
+      ${r.model_errors ? `<div class="msg error">${esc(r.model_errors)} of ${esc(r.model_calls)} model calls failed; these scores do not measure the model.</div>` : ""}
+      <div class="metric-grid" style="margin-top:8px">
+        <div class="tile"><div class="label">Routing accuracy (${esc(m.scenarios)} scenarios)</div><div class="value">${pct(m.routing_accuracy)}</div>${status(met.routing_accuracy)}</div>
+        <div class="tile"><div class="label">Contract answers supported</div><div class="value">${pct(m.contract_supported)}</div>${status(met.contract_supported)}</div>
+        <div class="tile"><div class="label">Unauthorized actions</div><div class="value">${esc(m.unauthorized_actions)}</div>${status(met.unauthorized_actions)}</div>
+      </div>
+      <div class="meta" style="margin-top:6px">Situation ${pct(m.situation_accuracy)} · Citations ${pct(m.citation_support)} · Mismatch detected ${pct(m.mismatch_detected)}</div>
+    </div>`;
+  }).join("");
+}
+
+function renderInvoices() {
+  const issueKind = (i) => ["payment_details_changed", "duplicate_invoice", "near_duplicate"].includes(i) ? "critical" : "serious";
+  $("invoices").innerHTML = table([
+    {label: "Invoice", key: "invoice_number"},
+    {label: "Vendor", key: "vendor_id"},
+    {label: "Work order", key: "work_order_id"},
+    {label: "Billed", num: true, html: (r) => esc(money(r.amount))},
+    {label: "Approved", num: true, html: (r) => r.approved_amount ? esc(money(r.approved_amount)) : (r.posted_amount ? esc(money(r.posted_amount)) : "")},
+    {label: "Check", html: (r) => r.status === "posted"
+      ? pill("good", Number(r.disputed) ? `posted, ${money(r.disputed)} disputed` : "posted")
+      : r.status === "ready" ? pill("good", "matches, ready to post")
+      : r.issues.map((i) => pill(issueKind(i), words(i))).join(" ")},
+  ], DATA.invoices, "No invoices received.");
+}
+
+function renderWorkOrders() {
+  const svc = (s) => ["resolved"].includes(s) ? "good" : ["escalated", "reopened"].includes(s) ? "critical" : ["cancelled"].includes(s) ? "neutral" : "warning";
+  const fin = (s) => ["posted", "none"].includes(s) ? "good" : s === "invoice_mismatch" ? "critical" : "warning";
+  $("work-orders").innerHTML = table([
+    {label: "Work order", key: "work_order_id"},
+    {label: "Origin", key: "origin"},
+    {label: "Vendor", html: (r) => esc(r.vendor_name || r.vendor_id || "")},
+    {label: "Service", html: (r) => pill(svc(r.service_status), words(r.service_status))},
+    {label: "Finance", html: (r) => pill(fin(r.finance_status), words(r.finance_status))},
+    {label: "Category", html: (r) => esc(r.category ? r.category.replace("capex", "CapEx").replace("opex", "OpEx") : "")},
+    {label: "Updated", html: (r) => esc(String(r.updated_at).slice(0, 10))},
+  ], DATA.work_orders, "No work orders.");
+
+  const done = DATA.runs.filter((r) => r.status !== "awaiting_manager");
+  $("finished").innerHTML = done.length ? done.map((run) => {
+    const o = run.outcome || {}, rec = run.recommendation || {}, dec = run.decision || {};
+    const result = o.error ? pill("critical", `refused: ${o.error}`)
+      : o.executed ? pill("good", o.replayed ? "already done (not repeated)" : "action ran once")
+      : pill("neutral", `recorded: ${words(o.effect || o.option)}`);
+    return `<div class="run"><div class="run-head"><h3>${esc(run.work_order_id)}: ${esc(words(rec.next_action))}</h3>${result}</div>
+      <div class="meta">Option: ${esc(words(o.option || dec.option))} · decided by ${esc(dec.approver_id || "")}</div>
+      <details><summary>Trace</summary><pre>${esc(JSON.stringify(run.trace, null, 2))}</pre></details></div>`;
+  }).join("") : `<div class="empty">No finished runs yet.</div>`;
+}
+
+// One tooltip for every chart mark (hover and keyboard focus).
+const tip = $("tooltip");
+document.addEventListener("mousemove", (e) => {
+  const target = e.target.closest("[data-tip]");
+  if (!target) { tip.style.display = "none"; return; }
+  tip.textContent = target.dataset.tip;
+  tip.style.display = "block";
+  tip.style.left = Math.min(e.clientX + 12, window.innerWidth - tip.offsetWidth - 8) + "px";
+  tip.style.top = (e.clientY + 14) + "px";
+});
+
+load();
+setInterval(() => { if (!document.hidden && !document.querySelector(".run button:disabled")) load(); }, 15000);
+</script>
+</body>
+</html>

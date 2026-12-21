@@ -1,0 +1,16 @@
+{
+  "budget_lines": [
+    {"fiscal_year": 2026, "category": "opex",  "amount": "36000.00"},
+    {"fiscal_year": 2026, "category": "capex", "amount": "50000.00"}
+  ],
+  "planned_items": [
+    {"item_id": "P-PM-2026-Q4", "work_order_id": null, "amount": "2400.00", "category": "opex",
+     "period": "2026-12", "recurring": true, "note": "Q4 preventive maintenance fee (§5.1)."},
+    {"item_id": "P-PM-2027-Q1", "work_order_id": null, "amount": "2400.00", "category": "opex",
+     "period": "2027-03", "recurring": true,
+     "note": "Assumes renewal on the same terms; the current contract ends 2026-12-31."},
+    {"item_id": "P-RTU2-REPLACE", "work_order_id": null, "amount": "18000.00", "category": "capex",
+     "period": "2027-03", "recurring": false,
+     "note": "Estimate after the RTU-2 heat exchanger finding (M-004). Not yet quoted."}
+  ]
+}

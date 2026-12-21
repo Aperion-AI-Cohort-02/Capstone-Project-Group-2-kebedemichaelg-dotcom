@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+
+# Secrets
+.env
+*.key
+
+# Runtime data (fixtures in data/fixtures and data/contracts ARE committed)
+data/*.db
+data/*.db-*
+*.sqlite3
+
+# Traces: commit only the curated demo trace(s)
+traces/*
+!traces/.gitkeep
+!traces/demo_*.json
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

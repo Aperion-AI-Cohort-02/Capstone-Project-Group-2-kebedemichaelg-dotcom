@@ -1,0 +1,6 @@
+[
+  {"quote_id": "Q-008", "work_order_id": "WO-008", "vendor_id": "V-COOLAIR", "amount": "1200.00",
+   "received_at": "2026-12-01T13:20:00",
+   "scope": "Diagnose and repair CRAC-B1 condenser fan motor and contactor. Labor 4 h at $125.00, parts $700.00.",
+   "source_message_id": "M-002"}
+]

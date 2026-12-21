@@ -1,0 +1,9 @@
+[project]
+name = "facilities-spend-assistant"
+version = "0.1.0"
+description = "Aperion AI Cohort 2 Group 2 capstone: Facilities Maintenance & Spend Assistant"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

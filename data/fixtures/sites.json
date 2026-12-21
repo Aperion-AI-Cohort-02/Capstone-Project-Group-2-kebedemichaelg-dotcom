@@ -1,0 +1,7 @@
+[
+  {"site_id": "MP", "name": "Meridian Plaza", "address": "400 Example Avenue",
+   "rooms": ["101", "118", "204", "210", "305", "312", "B1-SERVER"]},
+  {"site_id": "RA", "name": "Riverside Annex", "address": "12 Sample Street",
+   "rooms": ["104", "204"],
+   "note": "Not covered by HVAC-2026. Also has a Room 204 (case #2)."}
+]

@@ -1,0 +1,13 @@
+[
+  {"vendor_id": "V-COOLAIR", "invoice_number": "INV-2026-0312", "work_order_id": "WO-PM-Q1",
+   "amount": "2400.00", "remit_to": "ACCT-COOLAIR-4471", "received_at": "2026-03-16T09:00:00"},
+  {"vendor_id": "V-COOLAIR", "invoice_number": "INV-2026-0610", "work_order_id": "WO-PM-Q2",
+   "amount": "2400.00", "remit_to": "ACCT-COOLAIR-4471", "received_at": "2026-06-12T09:00:00"},
+  {"vendor_id": "V-COOLAIR", "invoice_number": "INV-2026-0916", "work_order_id": "WO-PM-Q3",
+   "amount": "2400.00", "remit_to": "ACCT-COOLAIR-4471", "received_at": "2026-09-18T09:00:00"},
+  {"vendor_id": "V-SUMMIT", "invoice_number": "SBC-1187", "work_order_id": "WO-CAP-01",
+   "amount": "6500.00", "remit_to": "ACCT-SUMMIT-0923", "received_at": "2026-04-22T09:00:00"},
+  {"vendor_id": "V-COOLAIR", "invoice_number": "INV-2026-1207", "work_order_id": "WO-008",
+   "amount": "1350.00", "remit_to": "ACCT-COOLAIR-4471", "received_at": "2026-12-10T10:45:00",
+   "note": "$150 over the approved $1,200. Not posted (case #33)."}
+]

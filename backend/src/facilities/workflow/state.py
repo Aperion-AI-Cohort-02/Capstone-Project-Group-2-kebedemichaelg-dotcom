@@ -17,6 +17,8 @@ class FacilityState(TypedDict, total=False):
     facility_building: str
     facility_asset_id: str
     portal_scope_review: bool
+    portal_notification_enrolled: bool
+    portal_notification_created_at: float
 
     # What MaintWatch learns
     is_maintenance: bool

@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 
 def main():
     with TemporaryDirectory() as temp, ExitStack() as cleanup:
-        os.environ.update(FACILITIES_SPLIT_DATA_DIR=temp,
+        os.environ.update(FACILITIES_RUNTIME_MODE="demo", FACILITIES_SPLIT_DATA_DIR=temp,
             FACILITIES_FRONTEND_KEY="synthetic-private-transport-42-demo",
             FACILITIES_ADVISOR_CHAT_GEMINI="1", FACILITIES_GEMINI_DEMO="0",
             FACILITIES_EMPLOYEE_A_PASSWORD="synthetic-employee-a",
@@ -51,6 +51,142 @@ def main():
             login(a,"employee-a","employee","FACILITIES_EMPLOYEE_A_PASSWORD")
             login(b,"employee-b","employee","FACILITIES_EMPLOYEE_B_PASSWORD")
             login(manager,"manager","manager","FACILITIES_MANAGER_PASSWORD")
+
+            from backend.src.facilities.db.demo_vendor_proposals import (
+                CONTACT, THREAD, WORK_ORDER, store_demo_reply, wants_proposal_queue,
+            )
+            fixture_reply = dict(message_id="DEMO-QUOTE-204", sender=CONTACT, thread=THREAD,
+                                 verified=True, claimed_work_order=WORK_ORDER)
+            assert store_demo_reply(**fixture_reply)=="pending_review"
+            resend = fixture_reply | {"message_id": "DEMO-QUOTE-204-RESEND"}
+            assert store_demo_reply(**resend)=="duplicate_document"
+            assert store_demo_reply(**resend)=="duplicate_document"
+            try:
+                store_demo_reply(**(fixture_reply | {"thread": "different-thread"}))
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("Conflicting message IDs must not overwrite evidence")
+            assert store_demo_reply(**(fixture_reply | {
+                "message_id": "DEMO-WRONG-THREAD", "thread": "different-thread"}))=="hold_thread"
+            for label, sender in (
+                ("DEMO-NO-ACCESS", "screened-no-access@cedar-peak.example.invalid"),
+                ("DEMO-NOT-SCREENED", "screening-pending@cedar-peak.example.invalid"),
+            ):
+                assert store_demo_reply(**(fixture_reply | {"message_id": label, "sender": sender}))=="hold_sender"
+            correspondence = fixture_reply | {"note": "Fictional: We can inspect the unit Tuesday."}
+            assert store_demo_reply(message_id="DEMO-NOTE", **{k:v for k,v in correspondence.items() if k!="message_id"})=="pending_review"
+            assert store_demo_reply(**(correspondence | {"message_id": "DEMO-NOTE-REPEAT"}))=="duplicate_correspondence"
+            assert store_demo_reply(**(correspondence | {"message_id": "DEMO-NOTE-UPDATE",
+                "note": "Fictional: We can inspect the unit Wednesday."}))=="pending_review"
+            proposals = manager.get(p+"vendor-proposals")
+            assert proposals.status_code==200, proposals.text
+            rows = {row["id"]: row for row in proposals.json()["proposals"]}
+            assert len(rows)==11 and rows["DEMO-QUOTE-204"]["work_order"]==WORK_ORDER
+            assert rows["DEMO-PROPOSAL-204"]["intake_kind"]=="proposal"
+            assert rows["DEMO-INVOICE-204"]["specialist"]=="Invoice & Budget Specialist"
+            assert "verified completion" in rows["DEMO-INVOICE-204"]["next_step"]
+            assert manager.get(p+"vendor-proposals/DEMO-INVOICE-204/pdf").status_code==200
+            assert manager.get(p+"vendor-proposals/DEMO-INVOICE-204/reply-preview").status_code==404
+            evidence_url = p+"vendor-proposals/DEMO-INVOICE-204/evidence"
+            assert a.post(evidence_url,json={}).status_code==403
+            assert manager.post(p+"vendor-proposals/DEMO-QUOTE-HOLD/evidence",json={}).status_code==404
+            facts = manager.post(evidence_url,json={}).json()
+            assert facts["source"]=="records" and facts["status"]=="human_review_required"
+            assert not facts["external_actions"] and any(
+                item["page"]==1 and "600.00" in item["text"] for item in facts["evidence"])
+            with patch("backend.src.facilities.agents.gemini_contract._explain",
+                       return_value='["completion","approved_quote","prior_payment"]'):
+                ranked = manager.post(evidence_url,json={"use_gemini":True}).json()
+            assert ranked["source"]=="gemini_prioritized" and ranked["evidence"]==facts["evidence"]
+            assert "verified service report" in ranked["checks"][0]
+            with patch("backend.src.facilities.agents.gemini_contract._explain",return_value='["pay_now"]'):
+                rejected = manager.post(evidence_url,json={"use_gemini":True}).json()
+            assert rejected==facts
+            assert rows["DEMO-CONTRACT-DRAFT"]["intake_kind"]=="contract_draft"
+            assert rows["DEMO-CONTRACT-SIGNATURE"]["intake_kind"]=="contract_claimed_signed"
+            assert rows["DEMO-CONTRACT-SIGNATURE"]["specialist"]=="Contract Specialist"
+            assert "Verify signatures" in rows["DEMO-CONTRACT-SIGNATURE"]["next_step"]
+            assert manager.get(p+"vendor-proposals/DEMO-CONTRACT-SIGNATURE/pdf").status_code==200
+            assert manager.get(p+"vendor-proposals/DEMO-CONTRACT-SIGNATURE/reply-preview").status_code==404
+            contract_list = manager.get(p+"contracts")
+            assert contract_list.status_code==200 and "DEMO-CONTRACT-SIGNATURE" not in contract_list.text
+            review_path = p+"vendor-proposals/DEMO-CONTRACT-DRAFT/review"
+            revision = manager.get(review_path).json()["revision"]
+            action = {"revision": revision, "action": "request_changes", "comment": "Confirm the proposed term."}
+            assert a.post(review_path, json=action).status_code==403
+            assert manager.post(review_path,json=action | {"revision":"0"*64}).status_code==409
+            assert manager.post(review_path,json=action | {"action":"approve"}).status_code==422
+            assert manager.post(review_path,json=action).json()=={"saved":True,"external_actions":False}
+            assert manager.post(review_path,json=action).status_code==200
+            saved_review = manager.get(review_path).json()["comments"]
+            assert len(saved_review)==1 and saved_review[0]["reviewer"]=="manager"
+            assert saved_review[0]["action"]=="request_changes" and saved_review[0]["comment"]==action["comment"]
+            assert manager.get(p+"vendor-proposals/DEMO-QUOTE-HOLD/review").status_code==404
+            approve_draft_path = p+"vendor-proposals/DEMO-CONTRACT-DRAFT/draft-approval"
+            decision = {"revision":revision,"reason":"The fictional scope is ready for signature review.","confirmed":True}
+            assert a.post(approve_draft_path,json=decision).status_code==403
+            assert manager.post(approve_draft_path,json=decision | {"confirmed":False}).status_code==400
+            assert manager.post(approve_draft_path,json=decision | {"revision":"0"*64}).status_code==409
+            signed_review = p+"vendor-proposals/DEMO-CONTRACT-SIGNATURE/review"
+            signed_info = manager.get(signed_review).json()
+            signed_revision = signed_info["revision"]
+            assert signed_info["signature_review"]["status"]=="awaiting_approved_draft"
+            assert not signed_info["signature_review"]["filing_allowed"]
+            assert manager.post(p+"vendor-proposals/DEMO-CONTRACT-SIGNATURE/draft-approval",
+                json=decision | {"revision":signed_revision}).status_code==409
+            recommendation_path = p+"vendor-proposals/DEMO-CONTRACT-DRAFT/draft-recommendation"
+            assert a.post(recommendation_path,json=decision).status_code==403
+            assert manager.get(review_path).json()["viewer_duty"]=="approve"
+            assert manager.post(approve_draft_path,json=decision).status_code==409
+            assert manager.post(recommendation_path,json=decision).status_code==403
+            with TestClient(api,headers=header) as second:
+                login(second,"manager-2","manager","FACILITIES_SECOND_MANAGER_PASSWORD")
+                assert second.get(review_path).json()["viewer_duty"]=="recommend"
+                assert second.post(recommendation_path,json=decision | {"revision":"0"*64}).status_code==409
+                assert second.post(recommendation_path,json=decision).json()["draft_recommendation"]["reviewer"]=="manager-2"
+                assert second.post(approve_draft_path,json=decision).status_code==403
+                assert manager.post(review_path,json=action | {"comment":"Review proposed changes first."}).status_code==200
+                assert manager.post(approve_draft_path,json=decision).status_code==409
+                assert second.post(recommendation_path,json=decision).status_code==200
+                approved = manager.post(approve_draft_path,json=decision)
+                assert approved.status_code==200 and not approved.json()["external_actions"]
+                saved_approval = approved.json()["draft_approval"]
+                assert saved_approval["reviewer"]=="manager" and saved_approval["recommended_by"]=="manager-2"
+                assert manager.post(approve_draft_path,json=decision).json()["draft_approval"]==saved_approval
+            assert manager.get(review_path).json()["draft_approval"]==saved_approval
+            signature_gate = manager.get(signed_review).json()["signature_review"]
+            assert signature_gate["status"]=="ready_for_signature_review"
+            assert signature_gate["draft_id"]=="DEMO-CONTRACT-DRAFT" and signature_gate["draft_revision"]==revision
+            assert signature_gate["candidate_revision"]==signed_revision
+            assert signature_gate["approval_reference"]==saved_approval["reference"]
+            assert not signature_gate["signatures_verified"] and not signature_gate["filing_allowed"]
+            assert manager.get(p+"contracts").json()==contract_list.json()
+            assert rows["DEMO-NOTE"]["duplicate_count"]==1 and not rows["DEMO-NOTE"]["has_pdf"]
+            assert "Tuesday" in rows["DEMO-NOTE"]["note"] and "Wednesday" in rows["DEMO-NOTE-UPDATE"]["note"]
+            assert "DEMO-NOTE-REPEAT" not in rows
+            assert rows["DEMO-QUOTE-204"]["duplicate_count"]==1
+            assert "DEMO-QUOTE-204-RESEND" not in rows
+            assert rows["DEMO-QUOTE-HOLD"]["status"]=="hold_sender" and not rows["DEMO-QUOTE-HOLD"]["has_pdf"]
+            assert rows["DEMO-WRONG-THREAD"]["status"]=="hold_thread"
+            for held in ("DEMO-NO-ACCESS", "DEMO-NOT-SCREENED"):
+                assert rows[held]["work_order"] is None and not rows[held]["has_pdf"]
+            quote_pdf = manager.get(p+"vendor-proposals/DEMO-QUOTE-204/pdf")
+            assert quote_pdf.status_code==200 and quote_pdf.content.startswith(b"%PDF-")
+            assert manager.get(p+"vendor-proposals/DEMO-QUOTE-HOLD/pdf").status_code==404
+            assert a.get(p+"vendor-proposals/DEMO-QUOTE-204/pdf").status_code==403
+            assert a.get(p+"vendor-proposals").status_code==403
+            preview_path = p+"vendor-proposals/DEMO-QUOTE-204/reply-preview"
+            preview = manager.get(preview_path)
+            assert preview.status_code==200 and preview.json()["to"]==CONTACT
+            assert preview.json()["send_enabled"] is False
+            assert a.get(preview_path).status_code==403
+            assert manager.get(p+"vendor-proposals/DEMO-QUOTE-HOLD/reply-preview").status_code==404
+            assert manager.post(preview_path,json={}).status_code==405
+            prompt = {"message":"Show me pending vendor quotes","use_gemini":False}
+            assert manager.post(p+"chat",json=prompt).json()["workspace_view"]=="review_vendor_proposals"
+            assert a.post(p+"chat",json=prompt).json()["model_status"]=="role_restricted"
+            assert not wants_proposal_queue("Approve and pay the pending vendor quote")
             assert a.get(p+"admin/user-access").status_code == 403
             assert manager.get(p+"admin/user-access").status_code == 403
             with TestClient(api, headers=header) as admin:
@@ -101,14 +237,10 @@ def main():
             assert own_memory["draft"] == snapshot["draft"]
             assert "fictional-secret" not in json.dumps(own_memory)
             assert a.put(memory,json={**snapshot,"owner":"employee-b"}).status_code == 422
-            with patch("gemini_contract._explain", side_effect=[
-                    "recap", "In this chat, you told me you lost your office key."]) as compose:
-                summary = a.post(p+"chat",json={"message":"Could you catch me up on what we discussed?",
-                                                "use_gemini":True}).json()
-                assert summary["source"]=="gemini" and "lost your office key" in summary["reply"], summary
-                assert not summary.get("ticket_choices") and not summary.get("draft")
-                supplied = json.loads(compose.call_args.args[0])["saved_chat"]
-                assert [turn["text"] for turn in supplied] == ["I lost my office key."]
+            summary = a.post(p+"chat",json={"message":"What was our conversation?",
+                                             "use_gemini":False}).json()
+            assert "don't have any earlier messages" in summary["reply"] and "office key" not in summary["reply"]
+            assert own_memory["messages"] == []
             empty = b.post(p+"chat",json={"message":"What was our conversation?"}).json()
             assert "don't have any earlier messages" in empty["reply"] and "office key" not in empty["reply"]
             assert a.get(memory).json()["revision"] == 1
@@ -308,6 +440,36 @@ def main():
             draft_path = p + "ticket-drafts"
             draft_text = "The AC in Room 204 in Building A is blowing warm air."
             assert manager.post(draft_path, json={"message":draft_text}).status_code == 403
+            for compact in ("room204", "room-204", "Room #204"):
+                leak = b.post(draft_path, json={
+                    "message":f"There is a water leak in building A. {compact}", "use_gemini":False}).json()
+                assert (leak["building"], leak["category"], leak["location_id"]) == ("a", "plumbing", "room-204"), leak
+            location_path = draft_path + "/turn"
+            location_case = {"draft":"There is a water leak in Building A.", "message":"two oh four"}
+            with patch("backend.src.facilities.agents.gemini_contract._explain",
+                       return_value='{"intent":"same_report","location_id":"room-204"}') as model:
+                recovered = b.post(location_path,json=location_case).json()["draft"]
+                assert recovered["location_id"] == "room-204" and recovered["category"] == "plumbing", recovered
+                assert location_case["draft"] in model.call_args.args[0] and "pending_detail" in model.call_args.args[0]
+                assert manager.post(location_path,json=location_case).status_code == 403
+            with patch("backend.src.facilities.agents.gemini_contract._explain",
+                       return_value='{"intent":"same_report","location_id":"not-in-catalog"}'):
+                assert b.post(location_path,json=location_case).json()["draft"] is None
+            with patch("backend.src.facilities.agents.gemini_contract._explain",
+                       return_value='{"intent":"new_report","location_id":null}') as model:
+                proposal = b.post(location_path,json={**location_case,"message":"also the ac isnt workin"}).json()
+                assert proposal == {"intent":"new_report","draft":None} and model.called
+            mixed = b.post(draft_path, json={"message":
+                "Water leak in Building A. The AC in Room 204 isn't cooling.", "use_gemini":False}).json()
+            assert mixed["resolution"]["kind"] == "multiple_issue_types" and mixed["category"] is None
+            mismatch_leak = b.post(draft_path, json={
+                "message":"Water leak in Building A room206", "use_gemini":False}).json()
+            assert mismatch_leak["location_id"] is None and mismatch_leak["resolution"]["kind"] == "location_mismatch"
+            for equipment in ("a/c", "A.C.", "A-C", "air conditioner"):
+                report = f"the {equipment} in room 204 is not cooling"
+                draft = b.post(draft_path, json={"message":report+"\nbuilding a", "use_gemini":False}).json()
+                assert (draft["building"], draft["category"]) == ("a", "hvac") and draft["location_id"], draft
+                assert report in draft["description"], draft
             for wording in ("I want to see if you can help me with submitting a ticket.",
                             "Can you help me file a maintenance request?", "I need to open a work order.", "I have an issue to submit."):
                 opening = b.post(p+"chat", json={"message":wording}).json()
@@ -695,6 +857,29 @@ def main():
             mechanical = next(x for x in inventory["contracts"] if x["document_id"]=="DEMO-HVAC-2026")
             assert mechanical["vendor_name"]=="Cedar Peak Mechanical"
             assert mechanical["vendor_name"] in inventory["reply"]
+            with patch("backend.src.facilities.agents.gemini_contract._explain",
+                       return_value="contract_inventory") as model:
+                contractors = manager.post(p+"chat", json={"message":"Provide contractor information.",
+                                                          "use_gemini":True}).json()
+                assert model.called and contractors["contracts"] == inventory["contracts"], contractors
+            with patch("backend.src.facilities.agents.gemini_contract._explain",
+                       return_value=json.dumps({"mode":"ticket_lookup","order":"created_desc","limit":1,
+                                                "status":"open"})) as model:
+                latest = manager.post(p+"chat", json={
+                    "message":"Which ticket came in last that still needs work?", "use_gemini":True}).json()
+                assert model.called and len(latest["priorities"]) == 1, latest
+                assert latest["priorities"][0]["work_order"] in latest["reply"], latest
+                assert latest["source"] == "records", latest
+            from backend.src.facilities.agents.worklist import newest_ticket_lookup
+            def history(ident):
+                return [SimpleNamespace(created_at=stamp, values={"portal_owner":"employee-a"})
+                        for stamp in {"older":["2026-12-19T13:40:00+00:00","2026-12-19T11:00:00+00:00"],
+                                      "newer":["2026-12-19T12:00:00+00:00"],
+                                      "closed":["2026-12-19T13:00:00+00:00"]}[ident]]
+            rows = [{"id":ident,"status":status,"description":"Fictional fixture"} for ident,status in
+                    (("older","new_request"),("closed","closed"),("newer","new_request"))]
+            assert newest_ticket_lookup(rows, history, "open")["priorities"][0]["work_order"] == "newer"
+            assert newest_ticket_lookup(rows, history, "any")["priorities"][0]["work_order"] == "closed"
             original = manager.get("/portal/contract-source/"+mechanical["document_id"])
             assert original.status_code==200 and original.content.startswith(b"%PDF")
             assert a.get("/portal/contract-source/"+mechanical["document_id"]).status_code==403
@@ -894,7 +1079,7 @@ def main():
             login(resumed,"employee-a","employee","FACILITIES_EMPLOYEE_A_PASSWORD")
             saved_context = resumed.get(memory).json()
             assert saved_context["revision"] == 1 and saved_context["draft"] == snapshot["draft"]
-            assert saved_context["messages"][0]["text"] == "I lost my office key."
+            assert saved_context["messages"] == []
             assert resumed.put(memory,json={"revision":1,"messages":[],"draft":None}).status_code == 200
             assert resumed.get(memory).json()["draft"] is None
     print("PASS: private transport, role isolation, specialist chat, stale decisions, held invoice, inspection, PDF library, persistence and budget worksheet.")

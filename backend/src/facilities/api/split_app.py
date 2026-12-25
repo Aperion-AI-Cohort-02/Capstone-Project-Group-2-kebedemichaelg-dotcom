@@ -8,7 +8,21 @@ from secrets import compare_digest
 
 from ..config import ROOT
 
+def require_demo_mode():
+    mode = os.getenv("FACILITIES_RUNTIME_MODE", "").strip()
+    if mode == "production":
+        raise RuntimeError(
+            "Production startup is disabled: Layout B still depends on demo-only features."
+        )
+    if mode != "demo":
+        raise RuntimeError(
+            "Layout B requires explicit FACILITIES_RUNTIME_MODE=demo. "
+            "Use only fictional data in a dedicated demo data directory."
+        )
+
+
 def configure(data_dir=None):
+    require_demo_mode()
     target=Path(data_dir or os.environ.get("FACILITIES_SPLIT_DATA_DIR", ROOT/".facilities-data/layout-b")).resolve()
     legacy=ROOT/".facilities-data"
     if any(target.is_relative_to(legacy / name) for name in ("advisor-walkthrough","linked-walkthrough","test-foundation")) or target==legacy:
@@ -44,6 +58,14 @@ def create_app(settings=None):
 
     # Reuse the same handlers and graph; publish only the split surface, never the legacy runner.
     api=FastAPI(title="Facilities Layout B Backend", docs_url=None,redoc_url=None,openapi_url=None)
+    from fastapi.exceptions import RequestValidationError
+
+    @api.exception_handler(RequestValidationError)
+    async def private_validation_error(request, exc):
+        # Default validation responses can echo submitted values or unexpected field names.
+        # The browser and access logs must never receive those submitted secrets.
+        return JSONResponse({"detail": "Invalid request fields. Check the form and try again."},
+                            status_code=422, headers={"Cache-Control": "no-store"})
 
     def require_frontend(request: Request):
         value=request.headers.get("x-facilities-frontend-key","")
@@ -65,7 +87,11 @@ def create_app(settings=None):
     def health():
         return {"status":"ok"}
 
+    from ..db.demo_accounts import provision_demo_access
+
+    load_settings = settings or shared._load_env
+    access = provision_demo_access(os.environ["FACILITIES_USER_ACCESS_DB"], load_settings())
     register_role_portal(api,shared.graph,shared._status_of,shared.sanitize_request,
-        settings or shared._load_env,review_details=shared._portal_review_detail,
-        review_decision=shared._portal_decision,service_transport=require_frontend)
+        load_settings,review_details=shared._portal_review_detail,
+        review_decision=shared._portal_decision,service_transport=require_frontend,access_store=access)
     return api

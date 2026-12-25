@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 def main():
     with TemporaryDirectory() as temp:
-        os.environ.update(FACILITIES_SPLIT_DATA_DIR=temp, FACILITIES_FRONTEND_KEY="fixture-transport-key-32-characters",
+        os.environ.update(FACILITIES_RUNTIME_MODE="demo", FACILITIES_SPLIT_DATA_DIR=temp, FACILITIES_FRONTEND_KEY="fixture-transport-key-32-characters",
                           FACILITIES_MANAGER_PASSWORD="synthetic-manager-001",
                           FACILITIES_EMPLOYEE_A_PASSWORD="synthetic-employee-a",
                           FACILITIES_EMPLOYEE_B_PASSWORD="synthetic-employee-b",

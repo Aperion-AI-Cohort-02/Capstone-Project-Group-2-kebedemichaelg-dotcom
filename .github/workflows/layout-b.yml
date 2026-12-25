@@ -15,6 +15,9 @@ jobs:
       - run: python -B test_advisor_portal.py
       - run: python -B test_room204_walkthrough.py
       - run: python -B test_scheduled_inspections_walkthrough.py
+      - run: python -B test_runtime_mode.py
+      - run: python -B test_portal_auth_boundary.py
+      - run: python -B test_demo_contract_filing.py
       - run: python -B test_layout_b.py
       - run: python -B frontend/test_app.py
   compose-smoke:

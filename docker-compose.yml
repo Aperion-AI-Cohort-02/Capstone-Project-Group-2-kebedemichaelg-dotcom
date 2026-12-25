@@ -9,6 +9,7 @@ services:
         format: raw
     environment:
       FACILITIES_FRONTEND_KEY: ${FACILITIES_FRONTEND_KEY:?Set the private frontend key}
+      FACILITIES_RUNTIME_MODE: demo
       FACILITIES_SPLIT_DATA_DIR: /data
     volumes:
       - facilities_data:/data

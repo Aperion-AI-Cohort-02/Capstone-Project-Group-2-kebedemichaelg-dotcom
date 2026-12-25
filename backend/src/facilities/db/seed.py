@@ -14,6 +14,9 @@ def main():
     print("Invoice fixture:",seed_workflows(service)["status"])
     from .demo_spend import seed_spend_documents
     print("Read-only spend documents:",seed_spend_documents(service))
+    from .demo_vendor_proposals import seed as seed_vendor_proposals
+    seed_vendor_proposals()
+    print("Fictional vendor proposal queue initialized.")
 
 if __name__=="__main__":
     main()

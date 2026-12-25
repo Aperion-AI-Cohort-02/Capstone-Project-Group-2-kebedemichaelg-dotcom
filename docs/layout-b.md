@@ -7,6 +7,12 @@ Streamlit is the browser-facing service. FastAPI is the only service with SQLite
 3. Start Docker Desktop. Run `docker compose --env-file .layout-b-compose.env up --build`. Open http://127.0.0.1:8501. The first run seeds the dedicated named volume. Repeat runs retain records. Keep the 8024 fallback separate. Do not use `down -v` unless intentionally deleting this isolated demo volume.
 4. Follow the [instructor walkthrough](../README.md#instructor-walkthrough). Sign in as an employee and use chat to submit or track your own request. Sign in as a manager and ask chat for contracts, a specific work order, or decisions awaiting review. Select **View PDF** to open a contract beside chat. Only confirm a decision after checking the exact proposed action. No vendor sends or payments occur.
 
+## Startup mode
+
+The local Compose file explicitly selects `FACILITIES_RUNTIME_MODE=demo`. If you run the backend image or fictional seed command directly, set the same mode explicitly and point it at a dedicated fictional data store. The image does not seed by itself.
+
+With no mode, an invalid mode, or `FACILITIES_RUNTIME_MODE=production`, Layout B stops before opening its data directory. This protects against accidental production use; it is not a production profile. Core sign-in, chat, and workflow features still need to be separated from demo controls before a production deployment is supported.
+
 ## Testing a database copy
 
 With the fallback data intact, pick a NEW output directory:

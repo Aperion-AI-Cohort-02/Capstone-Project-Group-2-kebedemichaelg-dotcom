@@ -9,7 +9,8 @@ from .prompt_loader import prompt
 def recap(question, turns, use_gemini):
     base = {"agent": "Facilities Request Assistant", "source": "records"}
     safe_turns = []
-    for turn in turns:
+    from .context_budget import bounded_turns
+    for turn in bounded_turns(turns):
         speaker = turn.get("speaker")
         text = turn.get("text", "").strip()
         if speaker not in {"user", "assistant"} or not text or SENSITIVE.search(text):

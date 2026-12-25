@@ -215,15 +215,16 @@ def _interpret_intent(prompt_name, allowed, message, history=(), *, on_reply=Non
     from .advisor_chat import SENSITIVE, SCENARIO
     if SENSITIVE.search(message) or SCENARIO.match(message) or _NOT_A_REPORT.search(message):
         return None
-    relevant_history = [turn for turn in history
-                        if not SENSITIVE.search(turn) and not SCENARIO.match(turn)]
+    from .context_budget import bounded_questions, bounded_turns
+    relevant_history = bounded_questions([turn for turn in history[-4:]
+                                          if not SENSITIVE.search(turn) and not SCENARIO.match(turn)])
     from .gemini_contract import _explain
     from .prompt_loader import prompt
     try:
         args = {"message": message, "earlier_questions": relevant_history}
         if conversation:
-            args["visible_conversation"] = [turn for turn in conversation
-                                            if not SENSITIVE.search(turn["text"]) and not SCENARIO.match(turn["text"])]
+            args["visible_conversation"] = bounded_turns([turn for turn in conversation[-6:]
+                if not SENSITIVE.search(turn["text"]) and not SCENARIO.match(turn["text"])])
         instruction = prompt(prompt_name)
         if on_reply is not None:
             instruction += "\n" + prompt("conversation_proposal")
@@ -239,6 +240,11 @@ def _interpret_intent(prompt_name, allowed, message, history=(), *, on_reply=Non
             if not isinstance(proposed, dict):
                 return None
             mode, reply = proposed.get("mode"), proposed.get("reply")
+            if (prompt_name == "specialist_router" and mode == "ticket_lookup"
+                    and set(proposed) == {"mode", "order", "limit", "status"}
+                    and proposed["order"] == "created_desc" and type(proposed["limit"]) is int
+                    and proposed["limit"] == 1 and proposed["status"] in ("any", "open", "closed")):
+                return proposed
             if (set(proposed) == {"mode", "reply"} and mode in {"reply", "clarify"}
                     and safe_direct_reply(reply)):
                 on_reply(mode, reply.strip())

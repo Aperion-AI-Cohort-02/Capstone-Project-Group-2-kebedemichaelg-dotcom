@@ -19,7 +19,8 @@ TICKET_STATUS = {
     "diagnosis_to_schedule": "Diagnostic visit to schedule",
     "awaiting_quote": "Waiting for a quote",
     "quote_received": "Quote received; work still open",
-    "paused_for_approval": "Waiting for manager review",
+    "paused_for_approval": "Open - waiting for manager review",
+    "in_progress": "In Progress",
     "approved_diagnosis_pending": "Diagnostic visit approved; not booked",
     "approved_followup_pending": "Review approved; work still open",
     "work_verified": "Work verified",
@@ -36,6 +37,20 @@ def login():
             username = st.text_input("Username", autocomplete="username")
             password = st.text_input("Password", type="password", autocomplete="current-password")
             submitted = st.form_submit_button("Sign in", type="primary")
+        with st.expander("First-time staff setup"):
+            with st.form("staff_setup", clear_on_submit=True):
+                setup_code = st.text_input("One-time setup code", type="password")
+                new_password = st.text_input("Choose a password (12 characters or more)", type="password", autocomplete="new-password")
+                activate = st.form_submit_button("Activate staff account")
+        if activate:
+            setup_client = APIClient()
+            try:
+                setup_client.activate_staff(setup_code.strip(), new_password)
+                st.success("Account activated. Sign in with your username and new password.")
+            except APIError as exc:
+                st.error(str(exc))
+            finally:
+                setup_client.close()
     if submitted:
         client = APIClient()
         try:
@@ -74,6 +89,12 @@ def choose_ticket(tickets, key):
 
 def ticket_panel(ticket):
     st.write("Status: " + TICKET_STATUS.get(ticket.get("status"), ticket.get("status", "Unknown")))
+    if ticket.get("linked_report"):
+        st.info("This report is linked to the primary work order. Your own ticket continues to receive status updates.")
+    if ticket.get("recurring_report"):
+        st.info("Recurring fault: a new work order with previous history retained.")
+    if ticket.get("relationship_review_pending"):
+        st.info("Facilities will review whether this report relates to another work order.")
     if ticket.get("location"):
         st.text(ticket["location"])
     if ticket.get("description"):
@@ -111,7 +132,7 @@ def intake_page(api, *, in_chat=False):
     location = choice("Room or equipment", places, place_suggestion, places.get, f"loc-{building}-{category}")
     photo = (st.file_uploader("Attach a fictional photo (optional)", type=["jpg", "jpeg", "png"],
                               key=f"draft-photo-{st.session_state.get('chat_photo_revision', 0)}",
-                              help="One JPG or PNG under 1.5 MB. Saved only when you submit.")
+                              help="One JPG or PNG under 1.5 MB. Saved only when you submit. Internal only; avoid faces, badges and private documents.")
              if in_chat else None)
     photo_too_large = photo is not None and photo.size > 1_500_000
     if photo_too_large:
@@ -130,7 +151,12 @@ def intake_page(api, *, in_chat=False):
             st.warning("Describe the issue before submitting.")
             return
         values = (building, category, location, description)
-        saved = api.submit_ticket(*values, photo=photo.getvalue()) if photo else api.submit_ticket(*values)
+        extra={"photo":photo.getvalue()} if photo else {}
+        if isinstance(api,APIClient):
+            from uuid import uuid4
+            extra["request_id"]=st.session_state.setdefault("manual_submission_id",uuid4().hex)
+        saved=api.submit_ticket(*values,**extra)
+        st.session_state.pop("manual_submission_id",None)
         if in_chat:
             st.session_state.pop("chat_intake_open", None)
             st.session_state.pop("chat_ticket_draft", None)
@@ -169,18 +195,21 @@ _ROOM_TEXT = re.compile(r"\b(?:room|suite)\s+\d+[a-z]?\b", re.I)
 
 
 def restore_employee_chat(api):
-    if "chat_memory_revision" in st.session_state or not hasattr(api, "chat_memory"):
+    if not hasattr(api, "chat_memory"):
         return
+    previous = st.session_state.get("chat_memory_revision")
     snapshot = api.chat_memory()
-    st.session_state["chat_memory_revision"] = snapshot["revision"]
-    messages = snapshot["messages"]
-    st.session_state.setdefault("threads", {}).setdefault(None, [
-        (turn["speaker"], None, turn["text"]) for turn in messages
-    ])
-    st.session_state.setdefault("opted_history", {})[None] = [
-        turn["text"][:500] for turn in messages
-        if turn["speaker"] == "user" and turn["text"] and not turn["text"].startswith("[Private ")
-    ]
+    revision = snapshot["revision"]
+    if previous == revision:
+        return
+    st.session_state["chat_memory_revision"] = revision
+    if previous is not None or snapshot.get("draft_expired"):
+        reset_chat_intake()
+        st.session_state.get("threads", {}).pop(None, None)
+        st.session_state.get("opted_history", {}).pop(None, None)
+        st.session_state.pop("chat_memory_restored", None)
+    if snapshot.get("draft_expired"):
+        st.session_state["chat_memory_notice"] = "Your draft expired. No ticket was submitted."
     if snapshot["draft"]:
         try:
             st.session_state["chat_ticket_draft"] = api.draft_ticket(snapshot["draft"], False)
@@ -189,29 +218,21 @@ def restore_employee_chat(api):
                 raise
             st.session_state["chat_waiting_for_issue"] = True
         st.session_state["chat_intake_open"] = True
-    elif snapshot["waiting"]:
-        st.session_state["chat_waiting_for_issue"] = True
-        st.session_state["chat_intake_open"] = True
-    if messages or snapshot["draft"]:
+    if snapshot["draft"]:
         st.session_state["chat_memory_restored"] = True
-    if messages and messages[-1]["speaker"] == "assistant":
-        st.session_state["chat_intake_prompted"] = bool(snapshot["draft"] or snapshot["waiting"])
 
 
 def save_employee_chat(api):
     if "chat_memory_revision" not in st.session_state:
         return
-    messages = [{"speaker":entry[0], "text":entry[2][:1000]}
-                for entry in st.session_state.get("threads", {}).get(None, [])[-20:]]
     desc = (st.session_state.get("chat_ticket_draft") or {}).get("description")
     try:
-        result = api.save_chat_memory(st.session_state["chat_memory_revision"], messages, desc,
-                                      st.session_state.get("chat_waiting_for_issue", False))
+        result = api.save_chat_memory(st.session_state["chat_memory_revision"], [], desc, False)
     except APIError as exc:
         if exc.status == 401:
             raise
-        st.session_state["chat_memory_notice"] = ("Another tab updated the saved chat. This tab did not overwrite it."
-            if exc.status == 409 else "Chat history could not be saved. Your ticket records are separate.")
+        st.session_state["chat_memory_notice"] = ("The draft expired or changed in another tab. This tab did not overwrite it."
+            if exc.status == 409 else "The draft could not be saved. Your submitted tickets are separate.")
     else:
         st.session_state["chat_memory_revision"] = result["revision"]
 
@@ -238,7 +259,7 @@ _SIDE_QUESTION = re.compile(r"^(?:also[\s,]+|by the way[\s,]+)?(?:who|what|where
                             r"i (?:want|need|would like) to (?:know|check|ask))\b", re.I)
 _DRAFT_DETAIL = re.compile(
     r"\b(?:building|room|suite|floor|wing|started|happened|since|this morning|yesterday|"
-    r"air handler|hvac|sink|faucet|door|elevator|light|thermostat|access card|leak\w*|"
+    r"air handler|hvac|a[./-]?c|air[- ]condition(?:er|ing)|sink|faucet|door|elevator|light|thermostat|access card|leak\w*|"
     r"broken|flicker\w*|sparking|too (?:hot|cold)|no (?:heat|cooling)|not working)\b|"
     r"^(?:actually|correction|it(?:'s| is| keeps| was)|still|the same)\b", re.I)
 
@@ -246,9 +267,9 @@ _DRAFT_DETAIL = re.compile(
 # This is only a conservative guard against mixing clear, separate issues.
 # The backend still determines the location, category, and submission eligibility.
 _DISTINCT_DRAFT_CUES = {
-    "hvac": r"\b(?:hvac|a/c|air conditioning|thermostat|air handler|too hot|too cold|"
+    "hvac": r"\b(?:hvac|a[./-]?c|air[- ]condition(?:er|ing)|thermostat|air handler|too hot|too cold|"
             r"(?:office|room|workspace) (?:is|feels) (?:freezing|boiling|stuffy))\b",
-    "plumbing": r"\b(?:sink|faucet|toilet|drain|plumbing|(?:water|burst) pipe)\b",
+    "plumbing": r"\b(?:sink|faucet|toilet|drain|plumbing|(?:water|burst) pipe|water\s+leak\w*)\b",
     "electrical": r"\b(?:outlet|breaker|electrical|wiring|power outage|power socket|"
                   r"spark(?:s|ing)|(?:lights? (?:is |are |keeps? )?flicker(?:s|ing)?))\b",
     "building": r"\b(?:(?:door|window|lock) (?:is |has )?(?:broken|stuck|jammed)|"
@@ -264,7 +285,7 @@ _DISTINCT_DRAFT_CUES = {
 _DRAFT_EXPLICIT_FAULT = re.compile(
     r"\b(?:too (?:hot|cold)|uncomfortable|freezing|boiling|stuffy|"
     r"leak(?:s|ing)?|drip(?:s|ping)?|clogg(?:ed|ing)|overflow(?:s|ing)?|"
-    r"broken|failed|not (?:working|starting|moving|heating|cooling)|stuck|"
+    r"broken|failed|(?:not|isn['’]t|aren['’]t|won['’]t) (?:working|starting|moving|heating|cooling|work|start|move|heat|cool)|stuck|"
     r"won.t (?:open|move|close|lock|start)|flicker(?:s|ing)?|spark(?:s|ing)|"
     r"burn(?:ing|t)?|smoke|jammed|locked out|lost|power outage|infestation|"
     r"roaches|cockroaches|mice|rodents|going off)\b", re.I)
@@ -280,6 +301,11 @@ def _clear_draft_categories(text):
 
 def _draft_location_detail(api, message, previous):
     """Expand a short location answer only while an existing draft needs a location."""
+    # Normalize written location identifiers before deciding whether a reply
+    # answers the active draft, while keeping the employee's displayed turn.
+    if previous:
+        message = re.sub(r"\b(room|suite|office)\s*[-#]?\s*(\d+[a-z]?)\b",
+                         r"\1 \2", message, flags=re.I)
     match = _SHORT_LOCATION.fullmatch(message.strip())
     if not previous or previous.get("location_id") or not match:
         return message, None
@@ -328,7 +354,7 @@ def _separate_issue_reply(api, message, previous):
         "Would you like to finish it or discard it before starting another report?")
 
 
-def intake_side_reply(api, message, previous, history=()):
+def intake_side_reply(api, message, previous, history=(), *, force_side=False):
     """Only an apparent detail reaches the draft merger; other turns leave it untouched."""
     text = message.strip().replace("’", "'")
     if _REPLACE_REPORT.match(text) or _LOCATION_CORRECTION.fullmatch(text):
@@ -348,7 +374,7 @@ def intake_side_reply(api, message, previous, history=()):
             return different_issue
     if (_IT_TOPIC.search(text) or _OTHER_DEPT.search(text)) and _DRAFT_DETAIL.search(text):
         return "I see more than one topic here. What part should I add to the Facilities draft?"
-    answer_only = (_SIDE_QUESTION.search(text) or text.endswith("?") or _REPORT_HELP_CANDIDATE.search(text)
+    answer_only = (force_side or _SIDE_QUESTION.search(text) or text.endswith("?") or _REPORT_HELP_CANDIDATE.search(text)
                    or (previous and not _DRAFT_DETAIL.search(text)))
     if not answer_only:
         return None
@@ -453,7 +479,7 @@ def draft_followup(draft, building, category_label, room, choices):
     if not draft:
         return REPORT_HELP_REPLY
     resolution = draft.get("resolution") or {}
-    if resolution.get("kind") == "location_mismatch" or _duplicate_is_blocking(draft):
+    if resolution.get("kind") in {"location_mismatch", "multiple_issue_types"} or _duplicate_is_blocking(draft):
         return " ".join(resolution[key] for key in ("summary", "next_question") if resolution.get(key))
     if not building and draft.get("room_already_reported"):
         return "Which building is that in?"
@@ -486,7 +512,7 @@ def chat_intake(api, composer, transcript, thread):
         with attach, st.popover("Attach photo"):
             photo = st.file_uploader("JPG or PNG · Up to 1.5 MB", type=["jpg", "jpeg", "png"], max_upload_size=2,
                                      key=f"draft-photo-{st.session_state.get('chat_photo_revision', 0)}",
-                                     help="Optional. Saved only when you confirm the ticket.")
+                                     help="Optional. Saved only when you confirm the ticket. Internal only; avoid faces, badges and private documents.")
         with entry:
             message = st.chat_input("Add or correct a ticket detail" if previous else "Describe the issue in your own words",
                                     key="chat-intake-message", max_chars=500)
@@ -502,6 +528,11 @@ def chat_intake(api, composer, transcript, thread):
             thread.append(("assistant", "Facilities Request Assistant", "I discarded the draft. No ticket was submitted."))
             save_employee_chat(api)
             st.rerun()
+        if ((previous.get("resolution") or {}).get("kind") == "multiple_issue_types"
+                and not _REPLACE_REPORT.match(message.strip())):
+            _draft_evidence_message(
+                "I haven't added that to the mixed draft. Use ‘Discard draft and start fresh’ below "
+                "to report one issue. Your saved tickets won’t change.", thread, api)
         if _duplicate_is_blocking(previous):
             if _CONTINUE_DUPLICATE.fullmatch(message.strip()):
                 _accept_new_employee_request(previous, thread, api)
@@ -517,9 +548,38 @@ def chat_intake(api, composer, transcript, thread):
             detail, clarification = _draft_location_detail(api, message, previous)
             conversations = st.session_state.setdefault("opted_history", {})
             history = conversations.get(None, [])
-            separated = clarification or intake_side_reply(api, detail, previous, history)
+            proposal = {}
+            if (not clarification and previous and not previous.get("resolution")
+                    and not (_REPLACE_REPORT.match(message.strip()) or _LOCATION_CORRECTION.fullmatch(message.strip())
+                             or _NEW_REPORT.fullmatch(message.strip()) or _START_REPORT.fullmatch(message.strip())
+                             or _IT_TOPIC.search(detail) or _OTHER_DEPT.search(detail)
+                             or _DRAFT_HYPOTHETICAL.search(detail))
+                    and hasattr(api, "interpret_draft_turn")):
+                try:
+                    proposal = api.interpret_draft_turn(previous["description"], detail)
+                except APIError as exc:
+                    if exc.status == 401:
+                        raise
+            intent = proposal.get("intent")
+            safety_or_separate = _separate_issue_reply(api, detail, previous) if intent == "same_report" else None
+            resolved = proposal.get("draft") if not safety_or_separate else None
+            if resolved:
+                st.session_state["chat_ticket_draft"] = resolved
+                st.session_state.pop("chat_intake_answered", None)
+                save_employee_chat(api)
+                st.rerun()
+            if intent == "new_report":
+                separated = (_separate_issue_reply(api, detail, previous) or
+                             "That sounds like a separate issue. I left your current draft as it was. "
+                             "Do you want to finish it or start a new report?")
+            elif intent == "clarify":
+                separated = "Is this another detail about your current draft, or is it a separate issue?"
+            elif intent == "question":
+                separated = intake_side_reply(api, detail, previous, history, force_side=True)
+            else:
+                separated = clarification or safety_or_separate or intake_side_reply(api, detail, previous, history)
             if separated:
-                conversations[None] = history + [message]
+                conversations[None] = (history + [message])[-4:]
                 thread.append(("assistant", "Facilities Request Assistant", separated))
                 st.session_state["chat_intake_answered"] = True
                 save_employee_chat(api)
@@ -587,6 +647,15 @@ def chat_intake(api, composer, transcript, thread):
             save_employee_chat(api)
             with st.chat_message("assistant"):
                 st.write(content)
+        if resolution.get("kind") == "multiple_issue_types":
+            with st.container(border=True, key="employee_mixed_draft"):
+                st.caption("This draft is unsent. Starting fresh won't change any saved tickets.")
+                if st.button("Discard draft and start fresh", key="employee-mixed-discard"):
+                    reset_chat_intake()
+                    st.session_state["chat_intake_open"] = True
+                    st.session_state["chat_waiting_for_issue"] = True
+                    _draft_evidence_message("I cleared the unsent draft. What issue would you like to report?",
+                                            thread, api)
         if mismatch or duplicate_blocked:
             with st.container(border=True, key="employee_draft_evidence"):
                 with st.expander("What I checked"):
@@ -615,9 +684,20 @@ def chat_intake(api, composer, transcript, thread):
             st.warning("Choose a photo under 1.5 MB before confirming.")
         if ready and st.button("Confirm and submit", type="primary", disabled=oversize):
             values = (draft["building"], draft["category"], draft["location_id"], draft["description"])
-            saved = api.submit_ticket(*values, photo=photo.getvalue()) if photo is not None else api.submit_ticket(*values)
+            extra = {"photo": photo.getvalue()} if photo is not None else {}
+            if isinstance(api, APIClient) and st.session_state.get("chat_memory_revision"):
+                extra["draft_revision"] = st.session_state["chat_memory_revision"]
+            try:
+                saved = api.submit_ticket(*values, **extra)
+            except APIError as exc:
+                if exc.status != 409:
+                    raise
+                st.session_state["chat_memory_notice"] = str(exc)
+                st.rerun()
             text = ("You already submitted that request: " if saved.get("already_submitted") else "Request saved: ")
-            thread.append(("assistant", "Facilities Request Assistant", text + saved["id"]))
+            thread[:] = [("assistant", "Facilities Request Assistant", text + saved["id"])]
+            st.session_state.get("opted_history", {}).pop(None, None)
+            st.session_state.pop("chat_memory_restored", None)
             reset_chat_intake()
             save_employee_chat(api)
             st.rerun()
@@ -631,7 +711,153 @@ def chat_intake(api, composer, transcript, thread):
 PANEL_RESULT_VIEWS = {"analytics_evidence", "worklist", "ticket_status_board", "contract_payments", "contract", "employee_status"}
 
 
+def vendor_proposal_page(api):
+    rows = api.vendor_proposals()
+    st.caption("Fictional emails only. No company mailbox is connected.")
+    pending = [row for row in rows if row["status"] == "pending_review"]
+    held = [row for row in rows if row["status"] != "pending_review"]
+    if not pending:
+        st.info("No matched proposals are pending review.")
+    for row in pending:
+        st.write(row["title"])
+        document_label = {
+            "proposal": "Proposal pending review",
+            "invoice": "Invoice awaiting evidence check",
+            "contract_draft": "Draft agreement for review",
+            "contract_claimed_signed": "Signature verification required",
+            "correspondence": "Work-order correspondence",
+        }.get(row.get("intake_kind"), "Quote pending review")
+        st.caption(f'{row["vendor_name"]} | {row["work_order"]} | {document_label}')
+        if row.get("specialist") and row.get("next_step"):
+            st.text(f'{row["specialist"]}: {row["next_step"]}')
+        if note := row.get("note"):
+            st.text(note)
+        if row["has_pdf"]:
+            with st.expander("Document evidence"):
+                use_ai = st.checkbox("Let Gemini prioritize checks for this fictional PDF",
+                                     value=False, key="proposal-ai-" + row["id"])
+                if st.button("Check document evidence", key="proposal-evidence-" + row["id"]):
+                    st.session_state["vendor_document_evidence"] = (
+                        row["id"], api.analyze_vendor_proposal(row["id"], use_gemini=use_ai))
+                saved_evidence = st.session_state.get("vendor_document_evidence")
+                if saved_evidence and saved_evidence[0] == row["id"]:
+                    evidence = saved_evidence[1]
+                    label = ("Gemini prioritized verified checks" if evidence["source"] == "gemini_prioritized"
+                             else "Local evidence and review checks")
+                    st.caption(label + " | Human review required")
+                    for citation in evidence["evidence"]:
+                        st.text(f'Page {citation["page"]}: {citation["text"]}')
+                    for check in evidence["checks"]:
+                        st.text(check)
+        if st.button("Review and add comment", key="proposal-review-" + row["id"]):
+            opened = api.vendor_proposal_review(row["id"])
+            st.session_state["vendor_review_selected"] = (row["id"], opened["revision"])
+        selected_review = st.session_state.get("vendor_review_selected")
+        if selected_review and selected_review[0] == row["id"]:
+            review = api.vendor_proposal_review(row["id"])
+            if review["revision"] != selected_review[1]:
+                st.warning("This document changed. Open its review again before saving.")
+                continue
+            st.caption("Internal review only. Comments are not emailed to the vendor.")
+            if signature := review.get("signature_review"):
+                if signature["status"] == "ready_for_signature_review":
+                    st.info("Approved draft linked. Verify the signatures and compare the signed copy before filing.")
+                    st.text(signature["draft_title"])
+                    st.caption(f'Approval: {signature["approval_reference"]} by {signature["approval_reviewer"]}')
+                    if st.button("Load approved draft PDF for comparison", key="signature-draft-" + row["id"]):
+                        st.session_state["signature_comparison_pdf"] = (
+                            row["id"], signature["draft_revision"], api.vendor_proposal_pdf(signature["draft_id"]))
+                    comparison = st.session_state.get("signature_comparison_pdf")
+                    if comparison and comparison[:2] == (row["id"], signature["draft_revision"]):
+                        st.download_button("Download approved draft PDF", comparison[2], mime="application/pdf",
+                                           file_name=signature["draft_id"] + ".pdf",
+                                           key="signature-draft-download-" + row["id"])
+                elif signature["status"] == "needs_manual_link_review":
+                    st.warning("The signed-copy claim could not be linked to a matching draft. Filing is blocked.")
+                else:
+                    st.warning("No approved draft is on file for this signed-copy claim. Filing is blocked.")
+            for entry in review["comments"]:
+                label = "Changes requested" if entry["action"] == "request_changes" else "Comment"
+                st.caption(f'{label} | {entry["reviewer"]} | {entry["created_at"]} UTC')
+                st.text(entry["comment"])
+            with st.form("vendor-review-" + row["id"], clear_on_submit=True):
+                review_action = st.selectbox("Review action", ("comment", "request_changes"),
+                                             format_func=lambda v: {"comment":"Internal comment",
+                                                                    "request_changes":"Request changes internally"}[v])
+                review_comment = st.text_area("Review comment", max_chars=800)
+                save_comment = st.form_submit_button("Save internal review")
+            if save_comment and len(review_comment.strip()) >= 3:
+                api.save_vendor_proposal_review(row["id"], review["revision"], review_action, review_comment.strip())
+                st.rerun()
+            elif save_comment:
+                st.warning("Enter a short comment before saving.")
+            if row.get("intake_kind") == "contract_draft":
+                if recorded := review.get("draft_approval"):
+                    st.success(f'Fictional approval for signature recorded by {recorded["reviewer"]}.')
+                    st.text(recorded["reason"])
+                    st.caption(f'Recommended by {recorded["recommended_by"]}. A different manager approved it.')
+                elif (review.get("viewer_duty") == "recommend"
+                      and not review.get("draft_recommendation")):
+                    with st.form("fictional-draft-recommendation-" + row["id"], clear_on_submit=True):
+                        reason = st.text_area("Reason for recommending this draft", max_chars=800)
+                        confirmed = st.checkbox("I reviewed this exact fictional draft. A different manager must approve.")
+                        recommend = st.form_submit_button("Record recommendation for signature")
+                    if recommend and confirmed and len(reason.strip()) >= 3:
+                        api.recommend_vendor_draft(row["id"], selected_review[1], reason.strip(), confirmed)
+                        st.rerun()
+                    elif recommend:
+                        st.warning("Confirm this draft and enter a reason before recording the recommendation.")
+                elif (review.get("viewer_duty") == "approve"
+                      and (recommendation := review.get("draft_recommendation"))):
+                    st.caption(f'Recommended by {recommendation["reviewer"]}. Facilities Manager approval is required.')
+                    st.text(recommendation["reason"])
+                    with st.form("fictional-draft-approval-" + row["id"], clear_on_submit=True):
+                        reason = st.text_area("Reason for approving this draft", max_chars=800)
+                        confirmed = st.checkbox("I reviewed this exact fictional draft. Nothing will be signed or sent.")
+                        approve_draft = st.form_submit_button("Record fictional approval for signature")
+                    if approve_draft and confirmed and len(reason.strip()) >= 3:
+                        api.approve_vendor_draft(row["id"], selected_review[1], reason.strip(), confirmed)
+                        st.rerun()
+                    elif approve_draft:
+                        st.warning("Confirm this draft and enter the reason before recording approval.")
+                elif review.get("draft_recommendation"):
+                    st.caption("Awaiting Facilities Manager approval.")
+                else:
+                    st.caption("Awaiting Assistant Manager recommendation.")
+        if duplicates := row.get("duplicate_count", 0):
+            label = "documents" if row["has_pdf"] else "messages"
+            st.caption(f"Duplicate {label} received: {duplicates}. Only one item is shown.")
+        if (row["has_pdf"] and row.get("intake_kind", "quote") == "quote"
+                and st.button("Preview reply", key="proposal-reply-" + row["id"])):
+            st.session_state["vendor_proposal_reply"] = (row["id"], api.vendor_proposal_reply_preview(row["id"]))
+        reply = st.session_state.get("vendor_proposal_reply")
+        if reply and reply[0] == row["id"]:
+            draft = reply[1]
+            st.caption("Fictional reply preview. Sending is disabled.")
+            st.text("To: " + draft["to"])
+            st.text("Subject: " + draft["subject"])
+            st.text(draft["body"])
+        open_label = {"invoice": "Open invoice PDF", "proposal": "Open proposal PDF",
+                      "contract_draft": "Open contract PDF", "contract_claimed_signed": "Open contract PDF",
+                      }.get(row.get("intake_kind"), "Open quote PDF")
+        if row["has_pdf"] and st.button(open_label, key="proposal-" + row["id"]):
+            st.session_state["vendor_proposal_pdf"] = (row["id"], api.vendor_proposal_pdf(row["id"]))
+        opened = st.session_state.get("vendor_proposal_pdf")
+        if opened and opened[0] == row["id"]:
+            st.download_button("Download original fictional PDF", opened[1], file_name=row["id"] + ".pdf",
+                               mime="application/pdf", key="proposal-download-" + row["id"])
+            try:
+                st.pdf(opened[1], height=360, alt="Fictional vendor quote")
+            except st.errors.StreamlitAPIException:
+                st.caption("Preview unavailable. You can download the verified fictional PDF.")
+    if held:
+        st.subheader("Needs a check")
+        for row in held:
+            st.text(row["title"])
+
+
 MANAGER_CHAT_VIEWS = {
+    "review_vendor_proposals": ("Proposals pending review", vendor_proposal_page),
     "review_dashboard": ("Operations summary", lambda api: dashboard_page(api)),
     "review_queue": ("Ticket queue", lambda api: queue(api)),
     "review_service_reports": ("Service reports", lambda api: service_report_page(api, "manager")),
@@ -683,6 +909,55 @@ def show_priority_badge(level):
     if level in PRIORITY_BADGES:
         label, color = PRIORITY_BADGES[level]
         st.badge(label, color=color)
+
+
+def render_ticket_lifecycle(api, selected, role):
+    lifecycle = selected.get("lifecycle")
+    if not lifecycle:
+        return
+    actions = lifecycle.get("actions", [])
+    ident, revision = selected["id"], lifecycle["revision"]
+    st.caption("Ticket lifecycle: " + {"open":"Open", "in_progress":"In Progress", "closed":"Closed"}[lifecycle["status"]])
+    report = lifecycle.get("completion")
+    if report:
+        st.caption("Issue resolution evidence (separate from diagnostic service reports)")
+        st.text(report["evidence_ref"] + " | " + report["summary"])
+        st.caption("Owner reports resolved" if report["resolved"] else "Owner reports still unresolved")
+        if report.get("verified_by"):
+            st.caption("Resolution verified by " + report["verified_by"])
+    if lifecycle["status"] == "closed":
+        st.caption("Closed by " + lifecycle["closed_by"] + ". No vendor work or invoice is authorized by closure.")
+    if "report" in actions and role == "employee":
+        with st.form(f"lifecycle-report-{ident}-{revision}"):
+            ref = st.text_input("Resolution evidence reference", max_chars=100)
+            summary = st.text_area("What is the actual condition of the reported issue?", max_chars=800)
+            resolved = st.checkbox("The reported issue is resolved (not only diagnosed)")
+            submit = st.form_submit_button("Save resolution report for manager verification")
+        if submit:
+            try:
+                api.ticket_lifecycle(ident,"report",revision,resolved=resolved,evidence_ref=ref,summary=summary)
+                st.session_state["notice"] = "Resolution report saved. Ticket remains open until separate manager verification and closure."
+                st.rerun()
+            except APIError as exc:
+                st.warning(str(exc))
+    if role == "manager":
+        for action, title in (("start","Record In Progress"),("verify","Verify actual issue resolution"),("close","Confirm and close ticket")):
+            if action not in actions:
+                continue
+            with st.form(f"lifecycle-{action}-{ident}-{revision}"):
+                reason = st.text_area("Reason and supporting evidence", max_chars=500, key=f"reason-{action}-{ident}-{revision}")
+                confirm = st.checkbox("I explicitly confirm this recorded action", key=f"confirm-{action}-{ident}-{revision}")
+                submit = st.form_submit_button(title)
+            if submit:
+                if not confirm or not reason.strip():
+                    st.warning("Confirm the action and enter a reason.")
+                else:
+                    try:
+                        api.ticket_lifecycle(ident,action,revision,reason=reason)
+                        st.session_state["notice"] = title + " saved. No email, work authorization or payment was sent."
+                        st.rerun()
+                    except APIError as exc:
+                        st.warning(str(exc))
 
 
 def render_context_panel(api, panel, selected, thread, role):
@@ -879,6 +1154,7 @@ def render_context_panel(api, panel, selected, thread, role):
         if status:
             st.markdown("**Current status**")
             st.write(TICKET_STATUS.get(status, status))
+        render_ticket_lifecycle(api, selected, role)
         if selected.get("location"):
             st.markdown("**Location**")
             st.text(selected["location"])
@@ -952,12 +1228,23 @@ def render_chat(api, role, panel):
     key = ticket_id
     threads = st.session_state.setdefault("threads", {})
     thread = threads.setdefault(key, [])
+    if role == "employee" and st.button("Report a new issue", key="employee-new-issue"):
+        reset_chat_intake()
+        threads.pop(None, None)
+        st.session_state.get("opted_history", {}).pop(None, None)
+        st.session_state.pop("chat_memory_restored", None)
+        st.session_state.pop("chat-ticket", None)
+        st.session_state.pop("chat_switch_to", None)
+        st.session_state["chat_intake_open"] = True
+        st.session_state["chat_waiting_for_issue"] = True
+        save_employee_chat(api)
+        st.rerun()
     with st.container(border=True, key="desk_chat_shell"):
         transcript = st.container(height=340, border=False, key="chat_transcript", autoscroll=True)
         composer = st.container(key="desk_composer")
     with transcript:
         if role == "employee" and st.session_state.get("chat_memory_restored") and key is None:
-            st.caption("Recent chat restored. Any draft is still unsent; reattach photos if needed.")
+            st.caption("Unsubmitted draft restored. Reattach photos if needed.")
         if role == "employee" and (memory_notice := st.session_state.pop("chat_memory_notice", None)):
             st.caption(memory_notice)
         if not thread and role != "employee":
@@ -1045,7 +1332,7 @@ def render_chat(api, role, panel):
             with st.chat_message("assistant"):
                 with st.spinner("Checking the records with the specialist...", show_time=True):
                     visible = [{"speaker":row[0], "text":(row[2].rsplit("\n\n", 1)[0] if row[1] else row[2])[:1000]}
-                               for row in thread[-20:] if row[0] in {"user","assistant"} and row[2].strip()]
+                               for row in thread[-6:] if row[0] in {"user","assistant"} and row[2].strip()]
                     recent = next((row for row in reversed(thread) if row[0] == "assistant"), ())
                     pending = recent[9] if role == "manager" and len(recent) > 9 else None
                     result = api.ask(ticket_id, message, specialty, True, history, conversation=visible,
@@ -1071,7 +1358,7 @@ def render_chat(api, role, panel):
             history = opted.get(key, [])
             st.session_state["chat_switch_to"] = context
         updated_history = history + [message]
-        opted[key] = updated_history if role == "employee" else updated_history[-4:]
+        opted[key] = updated_history[-4:]
         if context and context.casefold() not in result["reply"].casefold():
             result["reply"] = f'Work order {context}: ' + result["reply"]
         local_labels = {
@@ -1151,6 +1438,36 @@ def inspection_page(api):
     st.caption("Run a schedule or confirm an inspection outcome on the Approvals page.")
 
 
+def simulated_notice_sidebar(client, role):
+    with st.sidebar.expander("Simulated ticket notifications"):
+        st.caption("Fictional mail only. No email is sent.")
+        try:
+            rows = client.ticket_notices()
+        except APIError as exc:
+            if exc.status == 401:
+                raise
+            st.warning("Notifications are temporarily unavailable.")
+            return
+        if not rows:
+            st.caption("No notifications yet.")
+        for row in rows[:12]:
+            event, ticket = row["event"], row["ticket"]
+            label = {"urgent": "Urgent alert", "escalated": "Backup escalation"}.get(event, "Ticket status")
+            st.text(f"{label} | {ticket}")
+            st.caption(row["status"].replace("_", " ").title() +
+                       (" · held: no verified address" if row["state"] == "held_unverified" else " · simulated"))
+            if role == "manager" and event in {"urgent", "escalated"}:
+                if row["acknowledged_by"]:
+                    st.caption("Acknowledged")
+                elif row["can_acknowledge"] and st.button("Acknowledge urgent alert", key=f"sim-ack-{ticket}-{event}"):
+                    try:
+                        client.acknowledge_ticket_alert(ticket)
+                    except APIError as exc:
+                        st.warning(str(exc))
+                    else:
+                        st.rerun()
+
+
 def main():
     client = st.session_state.get("api")
     if client is None:
@@ -1172,6 +1489,8 @@ def main():
         if role == "employee":
             role_label = {"employee-a":"Employee A","employee-b":"Employee B","employee-c":"Employee C"}.get(
                 username, role_label)
+        if identity.get("finance_review"):
+            role_label="Finance Reviewer"
         with st.container(key="app_hero"):
             st.html('<div class="facilities-brand"><div class="facilities-brand-title">'
                     '<h1>Facilities Assistant</h1><p>Fictional records only</p></div>'
@@ -1185,6 +1504,22 @@ def main():
         if role == "admin":
             st.header("User access")
             access = client.user_access()
+            with st.expander("Create staff invitation"):
+                st.caption("Pick the access level. The recipient chooses their own password.")
+                with st.form("staff_invite", clear_on_submit=True):
+                    invite_username = st.text_input("New staff username", max_chars=50)
+                    invite_role = st.selectbox("Access level", ("employee", "manager"), format_func=str.title)
+                    invite_reason = st.text_input("Reason for granting access", max_chars=250)
+                    invite = st.form_submit_button("Create one-time setup code")
+                if invite:
+                    try:
+                        result = client.invite_staff(invite_username.strip().lower(), invite_role, invite_reason.strip())
+                    except APIError as exc:
+                        st.error(str(exc))
+                    else:
+                        st.success(f"Setup code for {result['username']}. It expires in one hour.")
+                        st.caption("Share privately with this staff member. No message is sent automatically.")
+                        st.code(result["setup_code"], language=None)
             st.table([{"Username": row["username"],
                        "Role": "Assistant Manager" if row["username"] == "manager-2" and row["role"] == "manager"
                                else row["role"].title(),
@@ -1213,12 +1548,57 @@ def main():
             st.table([{"Company": row["company_name"], "Vendor ID": row["vendor_id"],
                        "Related contracts": ", ".join(row["contract_ids"]) or "Not linked"}
                       for row in access["vendor_companies"]])
+            if st.button("Manage verified offline vendor contacts"):
+                st.session_state["vi_admin_open"]=not st.session_state.get("vi_admin_open",False)
+            if st.session_state.get("vi_admin_open"):
+                from offline_vendor_review import admin_contacts
+                admin_contacts(client,access["vendor_companies"])
             if access["vendor_logins"]:
                 st.subheader("Vendor login access")
                 st.table(access["vendor_logins"])
             return
+        if identity.get("finance_review"):
+            from offline_invoice_review import finance_review_page
+            finance_review_page(client)
+            return
+        if identity.get("simulated_ticket_notices"):
+            simulated_notice_sidebar(client, role)
         if notice := st.session_state.pop("notice", None):
             st.success(notice)
+        if role=="manager":
+            if identity.get("audit_checkpoint"):
+                if st.sidebar.button("Audit evidence and corrections"):
+                    st.session_state["audit_open"]=True
+                    st.session_state.pop("ticket_relationships_open",None)
+                    st.session_state.pop("vi_review_open",None)
+                if st.session_state.get("audit_open"):
+                    if st.button("Back from audit evidence"):
+                        st.session_state.pop("audit_open",None)
+                        st.session_state.pop("audit_export",None)
+                        st.rerun()
+                    from audit_checkpoint_review import audit_page
+                    audit_page(client)
+                    return
+            if identity.get("ticket_relationships"):
+                if st.sidebar.button("Review related reports"):
+                    st.session_state["ticket_relationships_open"]=True
+                if st.session_state.get("ticket_relationships_open"):
+                    if st.button("Back from related reports"):
+                        st.session_state.pop("ticket_relationships_open",None)
+                        st.rerun()
+                    from ticket_relationship_review import relationship_page
+                    relationship_page(client)
+                    return
+            if st.sidebar.button("Offline vendor review and outbox"):
+                st.session_state["vi_review_open"]=True
+            if st.session_state.get("vi_review_open"):
+                if st.button("Back to facilities chat"):
+                    st.session_state.pop("vi_review_open",None)
+                    st.session_state.pop("vi_pdf",None)
+                    st.rerun()
+                from offline_vendor_review import reviewer_queue
+                reviewer_queue(client)
+                return
         st.session_state.pop("next_page", None)
         chat_page(client, role)
     except APIError as exc:
@@ -1247,7 +1627,7 @@ def service_report_page(client, role):
             success("Service report verified. No invoice was approved or paid.")
         else:
             st.info("Waiting for separate manager verification.")
-    elif role == "employee" and ticket.get("status") in {"approved_diagnosis_pending","approved_followup_pending"}:
+    elif role == "employee" and ticket.get("status") in {"approved_diagnosis_pending","approved_followup_pending","in_progress"}:
         with st.form("saved-service-report-"+ident):
             visit = st.text_input("Visit reference",max_chars=60)
             completed = st.date_input("Completed on",date.today(),max_value=date.today())

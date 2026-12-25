@@ -70,11 +70,24 @@ class APIClient:
     def sign_in(self, username, password):
         return self._call("POST", "/portal/api/session", payload={"username": username, "password": password})
 
+    def activate_staff(self, code, password):
+        return self._call("POST", "/portal/api/session/activate", payload={"code": code, "password": password})
+
+    def invite_staff(self, username, role, reason):
+        return self._call("POST", "/portal/api/admin/staff-invites",
+                          payload={"username": username, "role": role, "reason": reason})
+
     def sign_out(self):
         return self._call("POST", "/portal/api/session/logout", payload={})
 
     def identity(self):
         return self._call("GET", "/portal/api/session")
+
+    def ticket_notices(self):
+        return self._call("GET", "/portal/api/ticket-notices")["notices"]
+
+    def acknowledge_ticket_alert(self, ticket_id):
+        return self._call("POST", f"/portal/api/tickets/{_segment(ticket_id)}/acknowledge-alert", payload={})
 
     def chat_memory(self):
         return self._call("GET", "/portal/api/employee/chat-memory")
@@ -90,6 +103,126 @@ class APIClient:
         return self._call("POST", "/portal/api/admin/user-access",
                           payload={"username": username, "active": active, "revision": revision, "reason": reason})
 
+    def vendor_proposals(self):
+        return self._call("GET", "/portal/api/vendor-proposals")["proposals"]
+
+    def analyze_vendor_proposal(self, proposal_id, use_gemini=False):
+        return self._call("POST", "/portal/api/vendor-proposals/" + _segment(proposal_id) + "/evidence",
+                          payload={"use_gemini": use_gemini})
+
+    def vendor_proposal_review(self, proposal_id):
+        return self._call("GET", "/portal/api/vendor-proposals/" + _segment(proposal_id) + "/review")
+
+    def save_vendor_proposal_review(self, proposal_id, revision, action, comment):
+        return self._call("POST", "/portal/api/vendor-proposals/" + _segment(proposal_id) + "/review",
+                          payload={"revision": revision, "action": action, "comment": comment})
+
+    def recommend_vendor_draft(self, proposal_id, revision, reason, confirmed):
+        return self._call("POST", "/portal/api/vendor-proposals/" + _segment(proposal_id) + "/draft-recommendation",
+                          payload={"revision": revision, "reason": reason, "confirmed": confirmed})
+
+    def approve_vendor_draft(self, proposal_id, revision, reason, confirmed):
+        return self._call("POST", "/portal/api/vendor-proposals/" + _segment(proposal_id) + "/draft-approval",
+                          payload={"revision": revision, "reason": reason, "confirmed": confirmed})
+
+    def vendor_proposal_reply_preview(self, proposal_id):
+        return self._call("GET", "/portal/api/vendor-proposals/" + _segment(proposal_id) + "/reply-preview")
+
+    def vendor_proposal_pdf(self, proposal_id):
+        return self._call("GET", "/portal/api/vendor-proposals/" + _segment(proposal_id) + "/pdf", pdf=True)
+
+    def offline_vendor_contacts(self):
+        return self._call("GET", "/portal/api/admin/vendor-intake-access")["contacts"]
+
+    def offline_vendor_contact_change(self, payload):
+        return self._call("POST", "/portal/api/admin/vendor-intake-access", payload=payload)
+
+    def offline_vendor_bind_options(self):
+        return self._call("GET", "/portal/api/vendor-intake/bind-options")["contacts"]
+
+    def offline_vendor_bind(self, payload):
+        return self._call("POST", "/portal/api/vendor-intake/threads", payload=payload)
+
+    def offline_vendor_messages(self):
+        return self._call("GET", "/portal/api/vendor-intake")
+
+    def offline_vendor_document(self, message_id):
+        return self._call("GET", "/portal/api/vendor-intake/" + _segment(message_id) + "/document", pdf=True)
+
+    def offline_vendor_draft(self, message_id, payload):
+        return self._call("POST", "/portal/api/vendor-intake/" + _segment(message_id) + "/draft", payload=payload)
+
+    def offline_vendor_decision(self, message_id, payload):
+        return self._call("POST", "/portal/api/vendor-intake/" + _segment(message_id) + "/decision", payload=payload)
+
+    def offline_vendor_queue_action(self, message_id, payload):
+        return self._call("POST", "/portal/api/vendor-intake/" + _segment(message_id) + "/queue-action", payload=payload)
+
+    def offline_vendor_revoke(self, message_id, payload):
+        return self._call("POST", "/portal/api/vendor-intake/" + _segment(message_id) + "/revoke", payload=payload)
+
+    def offline_vendor_outbox(self):
+        return self._call("GET", "/portal/api/vendor-intake/outbox")["actions"]
+
+    def offline_vendor_simulate(self, action_id, payload):
+        return self._call("POST", "/portal/api/vendor-intake/outbox/" + _segment(action_id) + "/simulate", payload=payload)
+
+    def offline_vendor_reconcile(self, action_id, payload):
+        return self._call("POST", "/portal/api/vendor-intake/outbox/" + _segment(action_id) + "/reconcile", payload=payload)
+
+
+    def offline_schedule(self):
+        return self._call("GET", "/portal/api/offline-schedule")
+
+    def offline_schedule_register(self, payload):
+        return self._call("POST", "/portal/api/offline-schedule/register", payload=payload)
+
+    def offline_schedule_update(self, job_id, payload):
+        return self._call("POST", "/portal/api/offline-schedule/" + _segment(job_id) + "/update", payload=payload)
+
+    def offline_schedule_reminder(self, job_id, payload):
+        return self._call("POST", "/portal/api/offline-schedule/" + _segment(job_id) + "/reminder", payload=payload)
+
+    def offline_invoice_forecast(self,months,category):
+        return self._call("GET","/portal/api/offline-invoices/forecast",params={"months":months,"category":category})
+
+    def offline_invoice_followups(self):
+        return self._call("GET","/portal/api/offline-invoices/followups")["followups"]
+
+    def offline_invoice_followups_refresh(self,payload):
+        return self._call("POST","/portal/api/offline-invoices/followups/refresh",payload=payload)
+
+    def offline_invoice_finance_request(self,key,payload):
+        return self._call("POST","/portal/api/offline-invoices/"+_segment(key)+"/finance-request",payload=payload)
+
+    def offline_finance_queue(self):
+        return self._call("GET","/portal/api/offline-finance")["requests"]
+
+    def offline_finance_source(self,key,revision,kind):
+        return self._call("GET","/portal/api/offline-finance/"+_segment(key)+"/source/"+_segment(kind),params={"revision":revision},pdf=True)
+
+    def offline_finance_classify(self,key,payload):
+        return self._call("POST","/portal/api/offline-finance/"+_segment(key)+"/classify",payload=payload)
+
+    def offline_invoice_ledger(self):
+        return self._call("GET", "/portal/api/offline-invoices")
+
+    def offline_invoice_register(self, payload):
+        return self._call("POST", "/portal/api/offline-invoices/register", payload=payload)
+
+    def offline_invoice_review(self, invoice_key, payload):
+        return self._call("POST", "/portal/api/offline-invoices/" + _segment(invoice_key) + "/review", payload=payload)
+
+    def offline_invoice_post(self, invoice_key, payload):
+        return self._call("POST", "/portal/api/offline-invoices/" + _segment(invoice_key) + "/post", payload=payload)
+
+    def offline_invoice_audit(self):
+        return self._call("GET", "/portal/api/offline-invoices/audit")
+
+    def offline_invoice_audit_verify(self, sequence, tail_hash):
+        return self._call("POST", "/portal/api/offline-invoices/audit/verify", payload={"sequence":sequence,"tail_hash":tail_hash})
+
+
     def tickets(self):
         return self._call("GET", "/portal/api/tickets")["tickets"]
 
@@ -103,12 +236,41 @@ class APIClient:
         return self._call("POST", "/portal/api/ticket-drafts",
                           payload={"message": message, "use_gemini": use_gemini})
 
-    def submit_ticket(self, building, category, location_id, description, photo=None):
+    def interpret_draft_turn(self, draft, message):
+        return self._call("POST", "/portal/api/ticket-drafts/turn",
+                          payload={"draft": draft, "message": message})
+
+    def submit_ticket(self, building, category, location_id, description, photo=None, *, draft_revision=None,request_id=None):
         payload = dict(building=building, category=category, location_id=location_id, description=description)
+        if draft_revision is not None:
+            payload["draft_revision"] = draft_revision
+        if request_id is not None:
+            payload["request_id"] = request_id
         if photo is not None:
             from base64 import b64encode
             payload["photo_base64"] = b64encode(photo).decode("ascii")
         return self._call("POST", "/portal/api/tickets", payload=payload)
+
+    def audit_checkpoint(self):
+        return self._call("GET","/portal/api/audit/checkpoint")
+
+    def audit_verify(self,payload):
+        return self._call("POST","/portal/api/audit/verify",payload=payload)
+
+    def audit_ticket(self,ticket):
+        return self._call("GET","/portal/api/audit/tickets/"+_segment(ticket))
+
+    def audit_correction(self,ticket,payload):
+        return self._call("POST","/portal/api/audit/tickets/"+_segment(ticket)+"/correction",payload=payload)
+
+    def audit_correction_decision(self,ticket,ident,payload):
+        return self._call("POST","/portal/api/audit/tickets/"+_segment(ticket)+"/correction/"+_segment(ident)+"/decision",payload=payload)
+
+    def ticket_relationships(self):
+        return self._call("GET","/portal/api/ticket-relationships")
+
+    def ticket_relationship_decision(self,payload):
+        return self._call("POST","/portal/api/ticket-relationships/decision",payload=payload)
 
     def ticket_photo(self, ticket_id, *, content=False):
         return self._call("GET", "/portal/api/tickets/" + _segment(ticket_id) + "/photo",
@@ -125,6 +287,12 @@ class APIClient:
     def ticket_decision(self, ticket_id, action, revision, reason):
         return self._call("POST", "/portal/api/tickets/" + _segment(ticket_id) + "/decision",
                           payload=dict(action=action, revision=revision, reason=reason))
+
+    def ticket_lifecycle(self, ticket_id, action, revision, *, reason="", resolved=None, evidence_ref=None, summary=None):
+        payload = dict(action=action, revision=revision, reason=reason, confirmed=True)
+        if resolved is not None:
+            payload.update(resolved=resolved, evidence_ref=evidence_ref, summary=summary)
+        return self._call("POST", "/portal/api/tickets/" + _segment(ticket_id) + "/lifecycle", payload=payload)
 
     def service_report(self, ticket_id):
         return self._call("GET","/portal/api/tickets/"+_segment(ticket_id)+"/service-report")["report"]

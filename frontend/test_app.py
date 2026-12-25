@@ -150,7 +150,7 @@ class FrontendTest(unittest.TestCase):
         self.assertEqual(calls,[False])
         self.assertEqual(api.chats,[])
         self.assertEqual(api.posts,[])
-        self.assertTrue(any("Recent chat restored" in c.value for c in at.caption))
+        self.assertTrue(any("Unsubmitted draft restored" in c.value for c in at.caption))
         at.chat_input(key="chat-intake-message").set_value("Resume my draft").run()
         self.assertFalse(at.exception)
         self.assertEqual(at.session_state["chat_ticket_draft"]["description"],stored)
@@ -301,6 +301,105 @@ class FrontendTest(unittest.TestCase):
         self.assertTrue(any("onsite Security" in x.value for x in at.markdown))
         self.assertTrue(any("Which building and office" in x.value for x in at.markdown))
         self.assertFalse(any(b.label == "Confirm and submit" for b in at.button))
+        self.assertEqual(api.posts, [])
+
+    def test_employee_compact_room_answers_active_draft(self):
+        at, api = self.app("employee")
+        self.navigate(at, "Specialist chat")
+        self.start_request_in_chat(at)
+        api.catalog = lambda: {"buildings":{"a":{"label":"A","issues":{"plumbing":{"r204":"Room 204"}}}},
+                               "issue_labels":{"plumbing":"Plumbing"}}
+        def draft(message, use_gemini):
+            return {"building":"a","category":"plumbing",
+                    "location_id":"r204" if "room 204" in message.lower() else None,
+                    "description":message,"source":"catalog"}
+        api.draft_ticket = draft
+        for turn in ("there is water leak on building a", "room204"):
+            at.chat_input(key="chat-intake-message").set_value(turn).run()
+        self.assertEqual(at.session_state["chat_ticket_draft"]["description"],
+                         "there is water leak on building a\nroom 204")
+        self.assertTrue(any(b.label == "Confirm and submit" for b in at.button))
+        self.assertEqual(api.posts, [])
+
+    def test_employee_does_not_merge_leak_and_ac(self):
+        at, api = self.app("employee")
+        self.navigate(at, "Specialist chat")
+        self.start_request_in_chat(at)
+        calls = []
+        def draft(message, use_gemini):
+            calls.append(message)
+            return {"building":"a", "category":None, "location_id":None,
+                    "description":message, "source":"catalog"}
+        api.draft_ticket = draft
+        leak = "there is water leak on building a"
+        ac = "The AC in Room 204 in Building A isn't cooling"
+        at.chat_input(key="chat-intake-message").set_value(leak).run()
+        at.chat_input(key="chat-intake-message").set_value(ac).run()
+        self.assertEqual(at.session_state["chat_ticket_draft"]["description"], leak)
+        self.assertEqual(calls, [leak, ac])
+        self.assertTrue(any("separate Facilities issue" in x.value for x in at.text))
+        self.assertEqual(api.posts, [])
+
+    def test_employee_mixed_draft_stops_merging_and_can_start_fresh(self):
+        at, api = self.app("employee")
+        self.navigate(at, "Specialist chat")
+        self.start_request_in_chat(at)
+        mixed = "Water leak and no heat in Building A"
+        at.session_state["chat_ticket_draft"] = {
+            "building":"a", "category":None, "location_id":None, "description":mixed,
+            "resolution":{"kind":"multiple_issue_types","blocks":True,
+                          "summary":"This draft mentions more than one issue type."}}
+        at.chat_input(key="chat-intake-message").set_value("401").run()
+        self.assertEqual(at.session_state["chat_ticket_draft"]["description"], mixed)
+        self.assertTrue(any("haven't added" in t.value for t in at.text))
+        self.click(at, "Discard draft and start fresh")
+        self.assertNotIn("chat_ticket_draft", at.session_state)
+        self.assertEqual(api.posts, [])
+        self.assertTrue(at.chat_input)
+
+    def test_employee_contextual_room_handoff(self):
+        at, api = self.app("employee")
+        self.navigate(at, "Specialist chat")
+        self.start_request_in_chat(at)
+        api.catalog = lambda: {"buildings":{"a":{"label":"A","issues":{"plumbing":{"r204":"Room 204"}}}},
+                               "issue_labels":{"plumbing":"Plumbing"}}
+        api.draft_ticket = lambda message, use_gemini: {
+            "building":"a", "category":"plumbing", "location_id":None, "description":message, "source":"catalog"}
+        calls = []
+        def continue_draft(prior, newest):
+            calls.append((prior, newest))
+            if newest == "also the ac isnt workin":
+                return {"intent":"new_report","draft":None}
+            return {"intent":"same_report","draft":{"building":"a","category":"plumbing","location_id":"r204",
+                    "description":prior+"\nRoom 204","source":"catalog"}}
+        api.interpret_draft_turn = continue_draft
+        at.chat_input(key="chat-intake-message").set_value("There is a water leak in Building A").run()
+        at.chat_input(key="chat-intake-message").set_value("two oh four").run()
+        self.assertEqual(calls, [("There is a water leak in Building A", "two oh four")])
+        self.assertEqual(at.session_state["chat_ticket_draft"]["location_id"], "r204")
+        self.assertTrue(any(b.label == "Confirm and submit" for b in at.button))
+        prior = at.session_state["chat_ticket_draft"]["description"]
+        at.chat_input(key="chat-intake-message").set_value("also the ac isnt workin").run()
+        self.assertEqual(calls[-1], (prior, "also the ac isnt workin"))
+        self.assertEqual(at.session_state["chat_ticket_draft"]["description"], prior)
+        self.assertTrue(any("separate issue" in x.value for x in at.text))
+        self.assertEqual(api.posts, [])
+
+    def test_employee_equipment_followup_keeps_active_draft(self):
+        at, api = self.app("employee")
+        self.navigate(at, "Specialist chat")
+        self.start_request_in_chat(at)
+        def draft(message, use_gemini):
+            has_category = "a/c" in message.lower()
+            return {"building":"a", "category":"hvac" if has_category else None,
+                    "location_id":"r1" if has_category else None,
+                    "description":message,"source":"catalog"}
+        api.draft_ticket = draft
+        for turn in ("Room 1 is uncomfortable", "Building A", "a/c unit"):
+            at.chat_input(key="chat-intake-message").set_value(turn).run()
+        full = at.session_state["chat_ticket_draft"]["description"]
+        self.assertEqual(full, "Room 1 is uncomfortable\nBuilding A\na/c unit")
+        self.assertTrue(any(b.label == "Confirm and submit" for b in at.button))
         self.assertEqual(api.posts, [])
 
     def test_employee_followup_keeps_report_and_manual_edits(self):
@@ -489,7 +588,7 @@ class FrontendTest(unittest.TestCase):
         at.chat_input(key="chat-intake-message").set_value("Check " + exact_id).run()
         self.assertFalse(at.exception)
         self.assertEqual(status_calls, [exact_id])
-        self.assertTrue(any(exact_id + ": Waiting for manager review." in text for text in visible_text()))
+        self.assertTrue(any(exact_id + ": Open - waiting for manager review." in text for text in visible_text()))
         self.assertEqual(at.session_state["chat_ticket_draft"]["description"], corrected)
         self.assertFalse(any(b.label == "Confirm and submit" for b in at.button))
         self.assertEqual(api.posts, [])
@@ -569,7 +668,7 @@ class FrontendTest(unittest.TestCase):
     def test_manager_chat_default_and_typed_review_options(self):
         at, api = self.app("manager")
         self.assertFalse(at.sidebar.radio)
-        self.assertEqual([x.label for x in at.sidebar.button], ["Sign out"])
+        self.assertEqual([x.label for x in at.sidebar.button], ["Sign out", "Offline vendor review and outbox"])
         self.assertFalse(at.sidebar.radio)
         self.assertFalse(at.sidebar.expander)
         at.chat_input[0].set_value("Can you help me find something?").run()
@@ -601,6 +700,22 @@ class FrontendTest(unittest.TestCase):
                     self.assertFalse(at.sidebar.radio)
                     self.assertFalse(any(button.label == "Confirm and submit" for button in at.button))
                     self.assertEqual(api.posts, [])
+
+    def test_simulated_alert_can_be_acknowledged_from_the_sidebar(self):
+        at, api = self.app("manager")
+        api.identity = lambda: {"role": "manager", "username": "manager", "simulated_ticket_notices": True}
+        acknowledgments = []
+        api.ticket_notices = lambda: [{"event": "urgent", "ticket": "WO-DEMO-1",
+                                      "status": "open", "state": "simulated",
+                                      "acknowledged_by": "manager" if acknowledgments else None,
+                                      "can_acknowledge": not acknowledgments}]
+        api.acknowledge_ticket_alert = acknowledgments.append
+        at.run()
+        self.assertFalse(at.exception)
+        at.sidebar.button(key="sim-ack-WO-DEMO-1-urgent").click().run()
+        self.assertFalse(at.exception)
+        self.assertEqual(acknowledgments, ["WO-DEMO-1"])
+        self.assertTrue(any(x.value == "Acknowledged" for x in at.sidebar.caption))
 
     def test_chat_starts_general_even_with_existing_work_orders(self):
         for role in ("employee", "manager"):
@@ -685,6 +800,68 @@ class FrontendTest(unittest.TestCase):
         self.assertEqual(sum("$750.00" in value.value for value in at.text),1)
         self.assertTrue(at.chat_input)
         self.assertEqual(api.decisions, [])
+
+    def test_manager_vendor_proposals_separate_held_mail_and_open_pdf(self):
+        at, api = self.app("manager")
+        api.ask = lambda *a, **kw: {"agent":"Facilities Assistant", "reply":"Pending review.",
+                                    "source":"records", "workspace_view":"review_vendor_proposals"}
+        api.vendor_proposals = lambda: [
+            {"id":"DEMO-QUOTE", "title":"Fictional quote", "vendor_name":"Cedar Peak",
+             "work_order":"WO-DEMO-1", "status":"pending_review", "has_pdf":True},
+            {"id":"DEMO-HOLD", "title":"Sender needs verification", "status":"hold_sender", "has_pdf":False},
+        ]
+        fetched = []
+        api.vendor_proposal_reply_preview = lambda ident: {
+            "to":"quotes@example.invalid", "subject":"Fictional receipt", "body":"Thanks for the quote.",
+            "fictional":True, "send_enabled":False,
+        }
+        api.vendor_proposal_pdf = lambda ident: fetched.append(ident) or b"%PDF-1.4\\n"
+        at.chat_input[0].set_value("Show me pending vendor quotes").run()
+        self.assertFalse(at.exception)
+        self.assertTrue(any(x.value == "Proposals pending review" for x in at.subheader))
+        self.assertTrue(any(x.value == "Sender needs verification" for x in at.text))
+        self.assertFalse(fetched)
+        at.button(key="proposal-DEMO-QUOTE").click().run()
+        self.assertFalse(at.exception)
+        self.assertEqual(fetched, ["DEMO-QUOTE"])
+        api.analyze_vendor_proposal = lambda ident, use_gemini=False: {
+            "source":"records", "evidence":[{"page":1,"text":"Proposed price: USD 600.00."}],
+            "checks":["Verify the approved budget."],
+        }
+        at.button(key="proposal-evidence-DEMO-QUOTE").click().run()
+        self.assertFalse(at.exception)
+        self.assertTrue(any(x.value == "Page 1: Proposed price: USD 600.00." for x in at.text))
+        self.assertTrue(any(x.value == "Verify the approved budget." for x in at.text))
+        at.button(key="proposal-reply-DEMO-QUOTE").click().run()
+        self.assertFalse(at.exception)
+        self.assertTrue(any(x.value == "Fictional reply preview. Sending is disabled." for x in at.caption))
+        self.assertTrue(any(x.value == "To: quotes@example.invalid" for x in at.text))
+        self.assertFalse(api.decisions or api.posts or api.invoice_decisions)
+
+    def test_manager_saves_an_internal_vendor_change_request(self):
+        at, api = self.app("manager")
+        api.ask = lambda *args, **kw: {"agent":"Facilities Assistant", "reply":"Open for review.",
+                                        "source":"records", "workspace_view":"review_vendor_proposals"}
+        api.vendor_proposals = lambda: [
+            {"id":"DEMO-CONTRACT", "title":"Fictional agreement", "vendor_name":"Cedar Peak",
+             "work_order":"WO-DEMO-1", "status":"pending_review", "intake_kind":"contract_draft", "has_pdf":True}]
+        review = {"revision": "a"*64, "comments": []}
+        api.vendor_proposal_review = lambda ident: review
+        calls = []
+        def save(ident, revision, action, comment):
+            calls.append((ident, revision, action, comment))
+            review["comments"] = [{"action":action,"comment":comment,"reviewer":"manager",
+                                   "created_at":"2026-12-19 12:00:00"}]
+        api.save_vendor_proposal_review = save
+        at.chat_input[0].set_value("Show pending proposals").run()
+        at.button(key="proposal-review-DEMO-CONTRACT").click().run()
+        next(s for s in at.selectbox if s.label == "Review action").set_value("request_changes")
+        next(t for t in at.text_area if t.label == "Review comment").set_value("Confirm the agreement term.")
+        self.click(at, "Save internal review")
+        self.assertFalse(at.exception)
+        self.assertEqual(calls, [("DEMO-CONTRACT", "a"*64, "request_changes", "Confirm the agreement term.")])
+        self.assertTrue(any(x.value == "Confirm the agreement term." for x in at.text))
+        self.assertFalse(api.decisions or api.invoice_decisions or api.posts)
 
     def test_manager_contract_inventory_previews_selected_pdf_beside_chat(self):
         at, api = self.app("manager")

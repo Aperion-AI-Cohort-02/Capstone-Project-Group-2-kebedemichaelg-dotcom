@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 def main():
     with TemporaryDirectory() as folder, ExitStack() as cleanup:
         os.environ.update(
+            FACILITIES_RUNTIME_MODE="demo",
             FACILITIES_SPLIT_DATA_DIR=folder,
             FACILITIES_FRONTEND_KEY="synthetic-private-transport-42-resolution",
             FACILITIES_ADVISOR_CHAT_GEMINI="0",

@@ -1,6 +1,7 @@
 """Role-scoped daily queue brief. Priorities are fixed from records, not model output."""
 from collections import defaultdict
 from decimal import Decimal, InvalidOperation
+from datetime import datetime
 from .advisor_chat import SENSITIVE
 from .ticket_priority import CLOSED_STATUSES, SAFETY_ACTION, SAFETY_EVIDENCE, hazard_signal, urgency
 _LABELS = {
@@ -10,6 +11,7 @@ _LABELS = {
     "diagnosis_to_schedule": "Diagnosis to schedule",
     "approved_diagnosis_pending": "Approved diagnosis to arrange",
     "approved_followup_pending": "Approved work still open",
+    "in_progress": "Work in progress",
     "awaiting_quote": "Quote still pending",
 }
 
@@ -43,7 +45,43 @@ def possible_shared_faults(rows):
             for ticket, owner in group}
 
 
+def newest_ticket_lookup(rows, history_for, status):
+    """Select by original saved submission, never last update or the UI urgency rank."""
+    closed = CLOSED_STATUSES | {"completed", "canceled", "cancelled", "resolved"}
+    candidates = []
+    missing = False
+    for row in rows:
+        is_closed = row["status"] in closed
+        if (status == "open" and is_closed) or (status == "closed" and not is_closed):
+            continue
+        dates = []
+        for snapshot in history_for(row["id"]):
+            if not snapshot.values.get("portal_owner") or not snapshot.created_at:
+                continue
+            try:
+                when = datetime.fromisoformat(snapshot.created_at.replace("Z", "+00:00"))
+                if when.tzinfo is not None:
+                    dates.append(when)
+            except ValueError:
+                continue
+        if dates:
+            candidates.append((min(dates), row["id"], row))
+        else:
+            missing = True
+    if not candidates or missing:
+        return {"agent": "Facilities Coordinator", "source": "records",
+                "reply": ("I couldn't verify which ticket was submitted most recently from the saved dates."
+                          if missing else "I couldn't find a ticket matching that request.")}
+    when, ident, row = max(candidates, key=lambda item: (item[0], item[1]))
+    panel = manager_worklist([row], lambda _: {}, include_all=True)
+    panel["reply"] = (f"The most recently submitted matching ticket is {ident}: "
+                      f"{tidy(row.get('description')) or 'Facilities work order'}. "
+                      f"I put its saved status and details beside the chat.")
+    return panel
+
+
 def manager_worklist(rows, review_for, *, include_all=False):
+    rows=[row for row in rows if not row.get("linked_report")]
     related = possible_shared_faults(rows)
     candidates, partial = [], False
     for row in rows:

@@ -12,6 +12,7 @@ STATUS = {
     "running":"Facilities is processing the request.",
     "approved_diagnosis_pending":"A diagnostic visit was approved and still needs to be arranged. Repair is not approved.",
     "approved_followup_pending":"Review approved. Facilities follow-up is still pending.",
+    "in_progress":"The ticket is in progress. This does not authorize additional work or confirm repair.",
     "work_verified":"Facilities verified the work.",
     "rejected":"The request was not approved.",
     "closed":"The work order is closed.",

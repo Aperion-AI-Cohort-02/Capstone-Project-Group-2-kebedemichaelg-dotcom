@@ -17,17 +17,13 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel, ConfigDict, Field
 from ..config import ROOT
+from ..db.demo_accounts import demo_staff_accounts
 from facilities_catalog import read_catalog, validate_choice
 
 PORTAL_PREFIX = "WO-PORTAL-"
 NO_STORE = {"Cache-Control": "no-store"}
-DEMO_USERS = {
-    "employee-a": ("employee", "FACILITIES_EMPLOYEE_A_PASSWORD"),
-    "employee-b": ("employee", "FACILITIES_EMPLOYEE_B_PASSWORD"),
-    "manager": ("manager", "FACILITIES_MANAGER_PASSWORD"),
-}
 CATEGORIES = {
-    "hvac": r"\b(hvac|ac|air conditioning|heat|heating|thermostat|too hot|too cold|air handler|filter)\b",
+    "hvac": r"\b(hvac|a[./-]?c|air[- ]condition(?:er|ing)|heat|heating|thermostat|too hot|too cold|air handler|filter)\b",
     "plumbing": r"\b(plumbing|pipe|sink|toilet|water|faucet|drain|leak)\b",
     "electrical": r"\b(electrical|lighting|light|lights|outlet|breaker|power outage|sparking)\b",
     "building": r"\b(door|lock|ceiling|wall|window|floor|elevator|building repair)\b",
@@ -61,6 +57,32 @@ class UserAccessChange(BaseModel):
     reason: str = Field(min_length=1, max_length=250)
 
 
+class VendorEvidenceReview(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    use_gemini: bool = Field(default=False, strict=True)
+
+
+class VendorDraftApproval(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    revision: str = Field(pattern=r"^[a-f0-9]{64}$")
+    reason: str = Field(min_length=3, max_length=800)
+    confirmed: bool = Field(strict=True)
+
+
+class VendorReviewComment(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    revision: str = Field(pattern=r"^[a-f0-9]{64}$")
+    action: Literal["comment", "request_changes"]
+    comment: str = Field(min_length=3, max_length=800)
+
+
+class StaffInvite(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    username: str = Field(pattern=r"^[a-z][a-z0-9._-]{2,49}$")
+    role: Literal["employee", "manager"]
+    reason: str = Field(min_length=1, max_length=250)
+
+
 class FacilityRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     building: str = Field(min_length=1, max_length=20)
@@ -68,7 +90,18 @@ class FacilityRequest(BaseModel):
     location_id: str = Field(min_length=1, max_length=40)
     description: str = Field(min_length=8, max_length=2000)
     photo_base64: str | None = Field(default=None, max_length=2_000_000)
+    draft_revision: int | None = Field(default=None, ge=1)
+    request_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
 
+
+class TicketRelationshipDecision(BaseModel):
+    model_config=ConfigDict(extra="forbid",str_strip_whitespace=True)
+    secondary:str
+    primary_ticket:str|None=None
+    action:Literal["link_duplicate","link_recurrence","keep_separate"]
+    review_revision:str=Field(pattern=r"^[0-9a-f]{64}$")
+    confirmed:bool=Field(strict=True)
+    reason:str=Field(min_length=3,max_length=500)
 
 class PortalReviewDecision(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -77,10 +110,27 @@ class PortalReviewDecision(BaseModel):
     reason: str = Field(default="", max_length=500)
 
 
+class TicketLifecycleAction(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    action: Literal["start", "report", "verify", "close"]
+    revision: int = Field(strict=True, ge=0)
+    confirmed: bool = Field(strict=True)
+    reason: str = Field(default="", max_length=500)
+    resolved: bool | None = Field(default=None, strict=True)
+    evidence_ref: str | None = Field(default=None, min_length=3, max_length=100)
+    summary: str | None = Field(default=None, min_length=15, max_length=800)
+
+
 class FacilityDraftMessage(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     message: str = Field(min_length=8, max_length=500)
     use_gemini: bool = False
+
+
+class ActiveDraftTurn(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    draft: str = Field(min_length=8, max_length=500)
+    message: str = Field(min_length=1, max_length=500)
 
 
 class ServiceReportInput(BaseModel):
@@ -113,7 +163,10 @@ class AdvisorChatMessage(BaseModel):
     analytics_context: AnalyticsContext | None = None
 
 
-def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_details=None, review_decision=None, preview_page=None, service_transport=None):
+def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_details=None, review_decision=None, preview_page=None, service_transport=None, access_store=None):
+    if (service_transport is None) != (access_store is None):
+        raise ValueError("Split portal transport and its account store must be configured together.")
+    access = access_store
     router = APIRouter(prefix="/portal")
     submission_lock = Lock()
     basic = HTTPBasic(auto_error=False)
@@ -121,46 +174,29 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
     session_cookie = ("facilities_room204_preview_session" if preview_page is not None else
                       "facilities_advisor_session" if os.getenv("FACILITIES_ADVISOR_DEMO") == "1" else
                       "facilities_portal_session")
+    from ..db.chat_memory import positive_seconds
+
     session_seconds = 4 * 60 * 60
+    session_idle = positive_seconds("FACILITIES_SESSION_IDLE_SECONDS", 30 * 60)
     session_key = token_bytes(32)
     sessions = {}
     failures = []
     session_lock = Lock()
 
     def form_mode():
-        return os.getenv("FACILITIES_PORTAL_FORM_DEMO") == "1"
+        return access is not None or os.getenv("FACILITIES_PORTAL_FORM_DEMO") == "1"
 
     def check_local(request):
-        if os.getenv("FACILITIES_ROLE_DEMO") != "1":
-            raise HTTPException(404, "The local role demo is disabled.")
         if service_transport is not None:
             service_transport(request)
             return
+        if os.getenv("FACILITIES_ROLE_DEMO") != "1":
+            raise HTTPException(404, "The local role demo is disabled.")
         if not request.client or request.client.host not in {"127.0.0.1", "::1"}:
             raise HTTPException(403, "The role demo is available on this computer only.")
 
     def accounts():
-        settings = load_env()
-        passwords = [settings.get(key, "") for _, key in DEMO_USERS.values()]
-        if any(len(password) < 12 for password in passwords) or len(set(passwords)) != len(DEMO_USERS):
-            raise HTTPException(503, "Configure the local demo sign-ins first.")
-        entries = {user: (role, settings[key]) for user, (role, key) in DEMO_USERS.items()}
-        second = settings.get("FACILITIES_SECOND_MANAGER_PASSWORD", "")
-        if len(second) >= 12 and second not in passwords:
-            entries["manager-2"] = ("manager", second)
-        return entries
-
-    access = None
-    if service_transport is not None and (access_path := os.getenv("FACILITIES_USER_ACCESS_DB")):
-        from ..db.user_access import UserAccess
-
-        access = UserAccess(access_path)
-        settings = load_env()
-        seeds = accounts() if all(settings.get(key) for _, key in DEMO_USERS.values()) else {}
-        admin_password = settings.get("FACILITIES_ADMIN_PASSWORD", "")
-        if len(admin_password) >= 12 and admin_password not in {password for _, password in seeds.values()}:
-            seeds["admin"] = ("admin", admin_password)
-        access.bootstrap(seeds)
+        return demo_staff_accounts(load_env())
 
     def lookup_account(username):
         if access is None:
@@ -191,20 +227,35 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
             key = cookie_key(request)
             with session_lock:
                 entry = sessions.get(key)
-                if entry and entry[2] <= monotonic():
+                now = monotonic()
+                if entry and (entry[2] <= now or entry[4] + session_idle <= now):
                     sessions.pop(key, None)
                     entry = None
             if not entry:
                 raise HTTPException(401, "Sign in to the Facilities portal.", headers=NO_STORE)
-            username, role, expires, signature = entry
+            username, role, expires, signature, _ = entry
             acct = lookup_account(username)
             if not acct or acct[0] != role or not compare_digest(signature, fingerprint(acct[1])):
                 with session_lock:
                     sessions.pop(key, None)
                 raise HTTPException(401, "Sign in to the Facilities portal.", headers=NO_STORE)
-            if role == "admin" and request.url.path not in {
-                    "/portal/api/session", "/portal/api/admin/user-access"}:
+            admin_allowed = {"/portal/api/session", "/portal/api/admin/user-access", "/portal/api/admin/staff-invites"}
+            if os.getenv("FACILITIES_RUNTIME_MODE") == "demo" and service_transport is not None:
+                admin_allowed.add("/portal/api/admin/vendor-intake-access")
+            if access is not None and service_transport is not None and access.finance_review_enabled(username):
+                finance_allowed=("/portal/api/offline-finance", "/portal/api/session")
+                if not (request.url.path==finance_allowed[1] or request.url.path==finance_allowed[0] or request.url.path.startswith(finance_allowed[0]+"/")):
+                    raise HTTPException(403,"Finance review access is limited to requested invoices.",headers=NO_STORE)
+            if role == "admin" and request.url.path not in admin_allowed:
                 raise HTTPException(403, "Administrators manage user access only.", headers=NO_STORE)
+            with session_lock:
+                if sessions.get(key) is not entry:
+                    # A concurrent request may refresh this same session, but a
+                    # removed session must never be resurrected.
+                    current = sessions.get(key)
+                    if current is None or current[:4] != entry[:4]:
+                        raise HTTPException(401, "Sign in to the Facilities portal.", headers=NO_STORE)
+                sessions[key] = (username, role, expires, signature, max(now, sessions[key][4]))
             return username, role
 
         acct = accounts().get(credentials.username) if credentials else None
@@ -255,21 +306,47 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
                                 else "The role, username, or password is incorrect.", headers=NO_STORE)
         token = token_urlsafe(32)
         with session_lock:
-            for key in [key for key,value in sessions.items() if value[2] <= now]:
+            for key in [key for key,value in sessions.items() if value[2] <= now or value[4] + session_idle <= now]:
                 sessions.pop(key, None)
             previous = cookie_key(request)
             sessions.pop(previous, None)
             if len(sessions) >= 512:
                 sessions.pop(next(iter(sessions)))
-            sessions[sha256(token.encode()).hexdigest()] = (username.strip(), acct[0], now+session_seconds, fingerprint(acct[1]))
+            sessions[sha256(token.encode()).hexdigest()] = (username.strip(), acct[0], now+session_seconds, fingerprint(acct[1]), now)
         result = JSONResponse({"role":acct[0]}, headers=NO_STORE)
         result.set_cookie(session_cookie, token, max_age=session_seconds, httponly=True,
                           secure=request.url.scheme=="https", samesite="strict", path="/portal")
         return result
 
+    lifecycle_store = None
+    reliability=None
+    if service_transport is not None and os.getenv("FACILITIES_RUNTIME_MODE")=="demo" and (reliability_path:=os.getenv("FACILITIES_APPROVAL_DB")):
+        from ..db.ticket_reliability import TicketReliability, fingerprint, similar
+        reliability=TicketReliability(Path(reliability_path).with_name("ticket-reliability.sqlite"))
+    if service_transport is not None and (approval_path := os.getenv("FACILITIES_APPROVAL_DB")):
+        from ..db.ticket_lifecycle import TicketLifecycle
+        lifecycle_store = TicketLifecycle(approval_path)
+
+    notices = None
+    if service_transport is not None and os.getenv("FACILITIES_SIMULATED_TICKET_NOTICES") == "1":
+        from ..db.ticket_notifications import TicketNotifications
+        notices = TicketNotifications(
+            Path(os.environ["FACILITIES_SPLIT_DATA_DIR"]) / "ticket-notices.sqlite",
+            lambda username: lookup_account(username) is not None,
+        )
+
     @router.get("/api/session")
     def read_session(user=Depends(identity)):
-        return JSONResponse({"role":user[1],"username":user[0]}, headers=NO_STORE)
+        details = {"role":user[1],"username":user[0]}
+        if access is not None and service_transport is not None and access.finance_review_enabled(user[0]):
+            details["finance_review"]=True
+            return JSONResponse(details,headers=NO_STORE)
+        if reliability is not None and user[1]=="manager":
+            details["ticket_relationships"]=True
+            details["audit_checkpoint"]=True
+        if notices is not None and user[1] in {"manager", "employee"}:
+            details["simulated_ticket_notices"] = True
+        return JSONResponse(details, headers=NO_STORE)
 
     chat_memory = None
     if service_transport is not None and (memory_path := os.getenv("FACILITIES_CHAT_MEMORY_DB")):
@@ -289,21 +366,47 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
             check_json_write(request)
             if user[1] != "employee":
                 raise HTTPException(403, "Only the employee can update this conversation.", headers=NO_STORE)
-            messages = []
-            for turn in values.messages:
-                clean, blocked = sanitize(turn.text)
-                text = "[Private or unsupported text omitted.]" if blocked or SENSITIVE.search(turn.text) else clean
-                messages.append({"speaker":turn.speaker, "text":text})
             draft, blocked = sanitize(values.draft) if values.draft else (None, False)
             if blocked or (values.draft and SENSITIVE.search(values.draft)) or (draft and len(draft) < 8):
                 draft = None
             next_revision = chat_memory.save(user[0],values.revision,
-                {"messages":messages, "draft":draft, "waiting":bool(values.waiting and not draft)})
+                {"draft":draft})
             if next_revision is None:
                 raise HTTPException(409, "This conversation was updated in another tab.", headers=NO_STORE)
             return JSONResponse({"revision":next_revision}, headers=NO_STORE)
 
     if access is not None:
+        @router.post("/api/admin/staff-invites", status_code=201)
+        def invite_staff(values: StaffInvite, request: Request, user=Depends(identity)):
+            check_json_write(request)
+            if user[1] != "admin":
+                raise HTTPException(403, "Administrator access is required.", headers=NO_STORE)
+            code = access.invite_staff(user[0], values.username, values.role, values.reason)
+            if code is None:
+                raise HTTPException(409, "Cannot invite that username.", headers=NO_STORE)
+            return JSONResponse({"username": values.username, "role": values.role,
+                                 "setup_code": code, "expires_in_seconds": 3600},
+                                status_code=201, headers=NO_STORE)
+
+        @router.post("/api/session/activate")
+        async def activate_staff(request: Request):
+            check_json_write(request)
+            try:
+                raw = await request.body()
+                fields = await request.json() if len(raw) <= 4096 else None
+            except (ValueError, UnicodeError):
+                fields = None
+            code = fields.get("code") if isinstance(fields, dict) else None
+            password = fields.get("password") if isinstance(fields, dict) else None
+            if (not isinstance(code, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", code)
+                    or not isinstance(password, str) or not 12 <= len(password) <= 512):
+                raise HTTPException(400, "Enter a valid setup code and a password of at least 12 characters.",
+                                    headers=NO_STORE)
+            if not access.activate_staff(code, password):
+                raise HTTPException(400, "That setup code is invalid, expired, or already used.",
+                                    headers=NO_STORE)
+            return JSONResponse({"activated": True}, headers=NO_STORE)
+
         @router.get("/api/admin/user-access")
         def read_user_access(user=Depends(identity)):
             if user[1] != "admin":
@@ -354,7 +457,7 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
         app.include_router(router)
         return
 
-    def portal_record(ticket_id, user):
+    def portal_record(ticket_id, user, *, follow_links=True):
         if not ticket_id.startswith(PORTAL_PREFIX):
             raise HTTPException(404, "Ticket not found.")
         snapshot = graph.get_state({"configurable": {"thread_id": ticket_id}})
@@ -379,13 +482,52 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
             lifecycle = read_lifecycle(ticket_id)
             if lifecycle:
                 status = lifecycle["stage"]
+        workflow_status = status
+        lifecycle = None
+        if (lifecycle_store is not None and state.get("ticket_category") == "maintenance"
+                and not ticket_id.startswith("WO-PORTAL-DEMO-SPEND-")
+                and workflow_status not in {"rejected", "closed", "work_verified", "completed"}):
+            lifecycle = lifecycle_store.read(ticket_id)
+            actions = []
+            report = lifecycle["completion"]
+            if state.get("manager_approved") is True:
+                if lifecycle["status"] == "open" and user[1] == "manager" and owner != user[0]:
+                    actions.append("start")
+                if lifecycle["status"] == "in_progress":
+                    if user[1] == "employee" and user[0] == owner:
+                        actions.append("report")
+                    elif user[1] == "manager" and user[0] != owner and report and report["resolved"]:
+                        actions.append("close" if report["verified_by"] else "verify")
+            lifecycle["actions"] = actions
+            if lifecycle["status"] in {"in_progress", "closed"}:
+                status = lifecycle["status"]
         record = {
             "id": ticket_id, "category": state["facility_category"],
             "location": state["facility_location"], "description": state["employee_request"],
             "status": status, "specialist": state.get("assigned_specialist"),
         }
+        if lifecycle is not None:
+            record.update(lifecycle=lifecycle, workflow_status=workflow_status)
         if user[1] == "manager":
             record.update(owner=owner, routing_reason=state.get("routing_reason"))
+        relation=reliability.relation(ticket_id) if reliability is not None and follow_links else None
+        if relation:
+            action=relation["action"]
+            if action=="review_pending":
+                record["relationship_review_pending"]=True
+            elif action=="link_duplicate":
+                primary=relation["primary_ticket"]
+                primary_state=graph.get_state({"configurable":{"thread_id":primary}}).values
+                if primary_state.get("portal_owner"):
+                    parent=portal_record(primary,(primary_state["portal_owner"],"employee"),follow_links=False)
+                    record["status"]=parent["status"]
+                    record["linked_report"]=True
+                    record.pop("lifecycle",None)
+                    record.pop("workflow_status",None)
+                    if user[1]=="manager":record["duplicate_of"]=primary
+            elif action=="link_recurrence":
+                record["recurring_report"]=True
+                if user[1]=="manager":record["recurrence_of"]=relation["primary_ticket"]
         if service_transport is not None:
             from ..agents.ticket_priority import SAFETY_ACTION, urgency
             record["urgency"] = urgency(status, record["description"])
@@ -462,6 +604,84 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
         from planned_contracts import list_planned_contracts
         return JSONResponse({"contracts":list_planned_contracts()}, headers=NO_STORE)
 
+    if notices is not None:
+        import asyncio
+        import logging
+        from contextlib import suppress
+        from threading import RLock
+
+        notice_lock = RLock()
+        notice_task = None
+        notice_log = logging.getLogger(__name__)
+
+        def refresh_notice(ticket_id, owner, *, enroll=False, created_at=None):
+            with notice_lock:
+                try:
+                    record = portal_record(ticket_id, (owner, "employee"))
+                except HTTPException as exc:
+                    if exc.status_code != 404:
+                        raise
+                    return
+                if record.get("linked_report"):
+                    notices.suppress_duplicate_escalation(ticket_id,owner)
+                notices.observe(ticket_id, owner, record["status"],
+                                record.get("urgency") == "urgent" and not record.get("linked_report"), enroll=enroll,
+                                created_at=created_at)
+
+        def reconcile_notices():
+            watched = dict(notices.watched())
+            for ticket_id, owner in watched.items():
+                refresh_notice(ticket_id, owner)
+            # The graph save and notice outbox use separate SQLite files. The
+            # saved enrollment marker lets a later sweep repair a missed write.
+            seen = set(watched)
+            for checkpoint in list(graph.checkpointer.list(None)):
+                ticket_id = checkpoint.config["configurable"]["thread_id"]
+                if not ticket_id.startswith(PORTAL_PREFIX) or ticket_id in seen:
+                    continue
+                seen.add(ticket_id)
+                state = graph.get_state({"configurable": {"thread_id": ticket_id}}).values
+                if state.get("portal_notification_enrolled") and state.get("portal_owner"):
+                    refresh_notice(ticket_id, state["portal_owner"], enroll=True,
+                                   created_at=state.get("portal_notification_created_at"))
+
+        async def run_notices():
+            while True:
+                try:
+                    await asyncio.to_thread(reconcile_notices)
+                except Exception:
+                    notice_log.warning("Simulated ticket notice refresh failed; it will retry.")
+                await asyncio.sleep(10)
+
+        @router.on_event("startup")
+        async def start_simulated_notices():
+            nonlocal notice_task
+            notice_task = asyncio.create_task(run_notices())
+
+        @router.on_event("shutdown")
+        async def stop_simulated_notices():
+            if notice_task is not None:
+                notice_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await notice_task
+
+        @router.get("/api/ticket-notices")
+        def read_ticket_notices(user=Depends(identity)):
+            reconcile_notices()
+            return JSONResponse({"notices": notices.view(user[0]), "delivery": "simulated"}, headers=NO_STORE)
+
+        @router.post("/api/tickets/{ticket_id}/acknowledge-alert")
+        def acknowledge_ticket_alert(ticket_id: str, request: Request, user=Depends(identity)):
+            check_json_write(request)
+            if user[1] != "manager":
+                raise HTTPException(403, "Only the assigned manager can acknowledge an alert.")
+            record = portal_record(ticket_id, user)
+            with notice_lock:
+                refresh_notice(ticket_id, record["owner"])
+                if not notices.acknowledge(ticket_id, user[0]):
+                    raise HTTPException(409, "No open urgent alert is assigned to this account.")
+            return JSONResponse({"acknowledged": True, "ticket_status": record["status"]}, headers=NO_STORE)
+
     @router.get("/api/tickets")
     def list_tickets(user=Depends(identity)):
         rows, seen = [], set()
@@ -490,14 +710,42 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
         from ..reporting.metrics import summarize
         rows = list_tickets(user)
         import json
-        return JSONResponse(summarize(json.loads(rows.body)["tickets"]),headers=NO_STORE)
+        return JSONResponse(summarize([r for r in json.loads(rows.body)["tickets"] if not r.get("linked_report")]),headers=NO_STORE)
 
     @router.get("/api/tickets/{ticket_id}")
     def read_ticket(ticket_id: str, user=Depends(identity)):
         record = portal_record(ticket_id, user)
-        if user[1] == "manager" and review_details:
+        if user[1] == "manager" and review_details and not record.get("linked_report"):
             record["review"] = review_details(ticket_id)
+            if record.get("relationship_review_pending") and record["review"]:
+                record["review"]={**record["review"],"actions":[]}
         return JSONResponse(record, headers=NO_STORE)
+
+    @router.post("/api/tickets/{ticket_id}/lifecycle")
+    def change_ticket_lifecycle(ticket_id: str, values: TicketLifecycleAction,
+                                request: Request, user=Depends(identity)):
+        if lifecycle_store is None:
+            raise HTTPException(404, "Ticket lifecycle is not available here.")
+        check_json_write(request)
+        from ..agents.advisor_chat import SENSITIVE
+        for text in (values.reason, values.evidence_ref, values.summary):
+            if text and (sanitize(text)[1] or SENSITIVE.search(text)):
+                raise HTTPException(422, "Remove private information or system instructions from the evidence.")
+        with submission_lock:
+            record = portal_record(ticket_id, user)
+            state = graph.get_state({"configurable": {"thread_id": ticket_id}}).values
+            if record.get("linked_report") or record.get("relationship_review_pending"):
+                raise HTTPException(409,"Resolve the related report first; linked reports follow the primary work order.")
+            if not record.get("lifecycle") or state.get("manager_approved") is not True:
+                raise HTTPException(409, "An approved maintenance follow-up is required. This does not authorize vendor repairs.")
+            owner = state.get("portal_owner")
+            if notices is not None:
+                # Refresh the prior durable status first, so two rapid transitions cannot skip a notice.
+                refresh_notice(ticket_id, owner)
+            lifecycle_store.apply(ticket_id, owner, user[0], user[1], values)
+            if notices is not None:
+                refresh_notice(ticket_id, owner)
+            return JSONResponse(portal_record(ticket_id, user), headers=NO_STORE)
 
     @router.get("/api/tickets/{ticket_id}/service-report")
     def read_service_report(ticket_id: str, user=Depends(identity)):
@@ -529,6 +777,8 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
         from invoice_ledger import verify_service_report
         return JSONResponse(verify_service_report(graph,ticket_id,values.report_id,user[0]),headers=NO_STORE)
 
+    offline_invoice_store=None
+
     def chat_response(values, user, current=None):
         from advisor_chat import answer, _route
         proposed_reply = []
@@ -537,8 +787,10 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
         def conversational_reply():
             return JSONResponse({"agent":"Facilities Assistant", "source":"gemini",
                                  "reply":proposed_reply[0][1]},headers=NO_STORE)
-        visible_conversation = [turn.model_dump() for turn in values.conversation
-                                if not sanitize(turn.text)[1]]
+        from ..agents.context_budget import bounded_questions, bounded_turns
+        history = bounded_questions(values.history)
+        visible_conversation = bounded_turns([turn.model_dump() for turn in values.conversation[-6:]
+                                               if not sanitize(turn.text)[1]])
         ticket_id = current
         explicit = False
         manager_intent = None
@@ -573,14 +825,32 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
             if user[1] == "manager":
                 if explicit:
                     portal_record(ticket_id, user)  # Failure cannot be swallowed by a suggested route.
+                if not explicit and safe_spend and wants_spending_forecast(values.message):
+                    from ..agents.ticket_priority import urgency
+                    if risky_self_service(values.message) or urgency("new_request",values.message)=="urgent":
+                        return JSONResponse(safety_advice(values.message),headers=NO_STORE)
+                    if offline_invoice_store is not None:
+                        from ..reporting.forecast import answer_forecast
+                        return JSONResponse(answer_forecast(values.message,offline_invoice_store,user[0]),headers=NO_STORE)
+                    return JSONResponse(answer_spending_forecast(),headers=NO_STORE)
                 if values.use_gemini and values.specialty == "auto" and not sanitize(values.message)[1]:
-                    history = () if explicit and ticket_id != current else values.history
+                    history = () if explicit and ticket_id != current else history
                     manager_intent = interpret_manager_intent(
                         values.message, history, on_reply=accept_reply,
                         conversation=() if explicit and ticket_id != current else visible_conversation)
                 from ..agents.ticket_priority import urgency
                 if risky_self_service(values.message) or urgency("new_request", values.message) == "urgent":
                     return JSONResponse(safety_advice(values.message), headers=NO_STORE)
+                if isinstance(manager_intent, dict):
+                    if not explicit and safe_spend:
+                        import json
+                        from ..agents.worklist import newest_ticket_lookup
+                        rows = json.loads(list_tickets(user).body)["tickets"]
+                        def saved_history(ident):
+                            return graph.get_state_history({"configurable": {"thread_id": ident}})
+                        return JSONResponse(newest_ticket_lookup(
+                            rows, saved_history, manager_intent["status"]), headers=NO_STORE)
+                    manager_intent = None
                 if safe_spend and wants_work_scope_guidance(values.message):
                     return JSONResponse({"agent":"Maintenance & Inspections", "source":"records",
                         "reply":"Keep the vendor within the approved scope. Don't start the extra work until "
@@ -588,8 +858,6 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
                                 "An earlier approval doesn't cover the change. Nothing was authorized here."}, headers=NO_STORE)
                 if safe_spend and wants_cost_class_guidance(values.message):
                     return JSONResponse(answer_cost_class_guidance(), headers=NO_STORE)
-                if not explicit and safe_spend and wants_spending_forecast(values.message):
-                    return JSONResponse(answer_spending_forecast(), headers=NO_STORE)
                 # A clear request for the dashboard must not become a model-selected invoice or ticket view.
                 if not explicit and safe_spend and explicit_review_view(values.message) == "review_dashboard":
                     import json
@@ -682,7 +950,7 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
                     return JSONResponse(manager_worklist(rows, review_details), headers=NO_STORE)
                 if not explicit and manager_intent in {None, "vendor"}:
                     from ..agents.contract_workspace import request_scope, answer_contract
-                    scope = request_scope(values.message, values.history, refs)
+                    scope = request_scope(values.message, history, refs)
                     if scope:
                         import json
                         rows = json.loads(list_tickets(user).body)["tickets"]
@@ -702,10 +970,10 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
                                          "reply":"I can't share the contract library from an employee account. If you need a specific agreement, ask Facilities."},
                                         headers=NO_STORE)
                 from ..agents.action_boundary import employee_action_reply, employee_close_request, employee_restricted_action
-                action = employee_restricted_action(values.message, values.history)
+                action = employee_restricted_action(values.message, history)
                 from ..agents.employee_status import answer_status
                 intent = employee_chat_intent(
-                    values.message, values.history, selected=bool(current), explicit=explicit,
+                    values.message, history, selected=bool(current), explicit=explicit,
                     use_model=values.use_gemini and not OUTSIDE_SCOPE.search(values.message)
                     and not sanitize(values.message)[1], on_reply=accept_reply,
                     conversation=() if explicit and ticket_id != current else visible_conversation)
@@ -721,8 +989,7 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
                                          "source":"records", "model_status":"role_restricted"}, headers=NO_STORE)
                 if intent == "recap":
                     from ..agents.conversation_recap import recap
-                    turns = visible_conversation or (
-                        chat_memory.read(user[0])["messages"] if chat_memory is not None else [])
+                    turns = visible_conversation
                     return JSONResponse(recap(values.message, turns, values.use_gemini), headers=NO_STORE)
                 if intent in {"payment", "payment_claim", "approval", "dispatch"} or action:
                     ticket = portal_record(ticket_id,user) if ticket_id else {}
@@ -749,7 +1016,7 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
                     else:
                         import json
                         owned = json.loads(list_tickets(user).body)["tickets"]
-                        status_reply = answer_status(owned, values.message, values.history, verify_resolution=verify)
+                        status_reply = answer_status(owned, values.message, history, verify_resolution=verify)
                     from ..agents.tool_presentation import present
                     body = status_reply["reply"]
                     wants_list = re.search(r"\b(?:list|show (?:me )?(?:all|my)|all (?:my )?(?:tickets|requests))\b",
@@ -776,7 +1043,7 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
         ticket = portal_record(ticket_id,user) if ticket_id else {}
         review = review_details(ticket_id) if ticket_id and user[1] == "manager" and review_details else None
         result = answer(ticket,user[1],values.message,values.specialty,review,
-                        () if explicit and ticket_id != current else values.history,
+                        () if explicit and ticket_id != current else history,
                         values.use_gemini,general=not bool(ticket_id),
                         routed_topic={"vendor":"contract"}.get(manager_intent, manager_intent),
                         route_checked=service_transport is not None and user[1] == "manager")
@@ -788,11 +1055,116 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
             result["ticket_context"] = ticket_id
         return JSONResponse(result,headers=NO_STORE)
 
+    if service_transport is not None:
+        @router.get("/api/vendor-proposals")
+        def vendor_proposals(user=Depends(identity)):
+            if user[1] != "manager":
+                raise HTTPException(403, "Only managers can review vendor proposals.")
+            from ..db.demo_vendor_proposals import queue
+            return JSONResponse({"proposals": queue(), "fictional": True}, headers=NO_STORE)
+
+        @router.post("/api/vendor-proposals/{proposal_id}/evidence")
+        def analyze_vendor_document(proposal_id: str, values: VendorEvidenceReview,
+                                    request: Request, user=Depends(identity)):
+            check_json_write(request)
+            if user[1] != "manager":
+                raise HTTPException(403, "Only managers can review vendor document evidence.")
+            from ..agents.vendor_document_review import analyze
+            result = analyze(proposal_id, use_gemini=values.use_gemini)
+            if result is None:
+                raise HTTPException(404, "Only a matched fictional PDF can be analyzed.")
+            return JSONResponse(result, headers=NO_STORE)
+
+        @router.get("/api/vendor-proposals/{proposal_id}/review")
+        def read_vendor_review(proposal_id: str, user=Depends(identity)):
+            if user[1] != "manager":
+                raise HTTPException(403, "Only managers can read vendor review comments.")
+            from ..db.demo_vendor_proposals import review_history
+            result = review_history(proposal_id)
+            if result is None:
+                raise HTTPException(404, "Only matched fictional records can be reviewed.")
+            return JSONResponse({**result, "viewer_duty": access.contract_draft_duty(user[0])}, headers=NO_STORE)
+
+        @router.post("/api/vendor-proposals/{proposal_id}/review")
+        def write_vendor_review(proposal_id: str, values: VendorReviewComment,
+                                request: Request, user=Depends(identity)):
+            check_json_write(request)
+            if user[1] != "manager":
+                raise HTTPException(403, "Only managers can save vendor review comments.")
+            from ..db.demo_vendor_proposals import save_review
+            if not save_review(proposal_id, revision=values.revision, action=values.action,
+                               comment=values.comment, reviewer=user[0]):
+                raise HTTPException(409, "This document is on hold or changed. Reopen it before reviewing.")
+            return JSONResponse({"saved": True, "external_actions": False}, headers=NO_STORE)
+
+        @router.post("/api/vendor-proposals/{proposal_id}/draft-recommendation")
+        def vendor_draft_recommendation(proposal_id: str, values: VendorDraftApproval, request: Request,
+                                        user=Depends(identity)):
+            check_json_write(request)
+            if user[1] != "manager" or access.contract_draft_duty(user[0]) != "recommend":
+                raise HTTPException(403, "An Assistant Manager recommendation permission is required.")
+            if not values.confirmed:
+                raise HTTPException(400, "Confirm the exact fictional draft before recording a recommendation.")
+            from ..db.demo_vendor_proposals import recommend_draft_for_signature
+            result = recommend_draft_for_signature(proposal_id, revision=values.revision, reviewer=user[0],
+                                                   reason=values.reason, confirmed=True)
+            if result is None:
+                raise HTTPException(409, "The fictional draft changed, already has a reviewer, or is already approved.")
+            return JSONResponse({"draft_recommendation": result, "external_actions": False}, headers=NO_STORE)
+
+        @router.post("/api/vendor-proposals/{proposal_id}/draft-approval")
+        def vendor_draft_approval(proposal_id: str, values: VendorDraftApproval, request: Request,
+                                  user=Depends(identity)):
+            check_json_write(request)
+            if user[1] != "manager" or access.contract_draft_duty(user[0]) != "approve":
+                raise HTTPException(403, "A Facilities Manager approval permission is required.")
+            if not values.confirmed:
+                raise HTTPException(400, "Confirm the exact fictional draft before recording approval.")
+            from ..db.demo_vendor_proposals import approve_draft_for_signature
+            result = approve_draft_for_signature(proposal_id, revision=values.revision, reviewer=user[0],
+                                                 reason=values.reason, confirmed=values.confirmed,
+                                                 lookup_duty=access.contract_draft_duty)
+            if result is None:
+                raise HTTPException(409, "This draft needs an active reviewer and a different active manager to approve the same version.")
+            return JSONResponse({"draft_approval": result, "external_actions": False}, headers=NO_STORE)
+
+        @router.get("/api/vendor-proposals/{proposal_id}/reply-preview")
+        def vendor_proposal_reply_preview(proposal_id: str, user=Depends(identity)):
+            if user[1] != "manager":
+                raise HTTPException(403, "Only managers can prepare vendor replies.")
+            from ..db.demo_vendor_proposals import reply_preview
+            preview = reply_preview(proposal_id)
+            if preview is None:
+                raise HTTPException(404, "Reply preview is available only for a matched fictional proposal.")
+            return JSONResponse(preview, headers=NO_STORE)
+
+        @router.get("/api/vendor-proposals/{proposal_id}/pdf")
+        def vendor_proposal_pdf(proposal_id: str, user=Depends(identity)):
+            if user[1] != "manager":
+                raise HTTPException(403, "Only managers can review vendor proposals.")
+            from ..db.demo_vendor_proposals import document
+            pdf = document(proposal_id)
+            if pdf is None:
+                raise HTTPException(404, "No verified fictional PDF is available.")
+            return Response(pdf, media_type="application/pdf",
+                            headers={**NO_STORE, "X-Content-Type-Options": "nosniff"})
+
     @router.post("/api/chat")
     def general_advisor_chat(values: AdvisorChatMessage, request: Request, user=Depends(identity)):
         if service_transport is None or os.getenv("FACILITIES_ADVISOR_DEMO") != "1":
             raise HTTPException(404, "General chat is available in the split demo only.")
         check_json_write(request)
+        from ..db.demo_vendor_proposals import wants_proposal_queue
+        if wants_proposal_queue(values.message) and not sanitize(values.message)[1]:
+            if user[1] != "manager":
+                return JSONResponse({"agent": "Facilities Assistant", "source": "records",
+                                     "model_status": "role_restricted",
+                                     "reply": "Only managers can review vendor proposals."}, headers=NO_STORE)
+            return JSONResponse({"agent": "Facilities Assistant", "source": "records",
+                                 "workspace_view": "review_vendor_proposals",
+                                 "reply": "I opened the fictional vendor proposal queue. Matched quotes are pending "
+                                          "review, and messages that need a check are listed separately. "
+                                          "No real mailbox is connected and nothing was approved."}, headers=NO_STORE)
         return chat_response(values,user)
 
     @router.post("/api/tickets/{ticket_id}/chat")
@@ -812,8 +1184,79 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
             raise HTTPException(403, "Open the portal directly on this computer.")
         if request.headers.get("content-type", "").split(";")[0] != "application/json":
             raise HTTPException(415, "JSON is required.")
-        portal_record(ticket_id, user)
-        return JSONResponse(review_decision(ticket_id, values, user[0]), headers=NO_STORE)
+        with submission_lock:
+            prior = portal_record(ticket_id, user)
+            if prior.get("linked_report") or (prior.get("relationship_review_pending") and values.action in {"approve","reject"}):
+                raise HTTPException(409,"Review related reports first; a linked report cannot authorize a second work order.")
+            result = review_decision(ticket_id, values, user[0])
+            if notices is not None:
+                refresh_notice(ticket_id, prior["owner"])
+            return JSONResponse(result, headers=NO_STORE)
+
+    if reliability is not None:
+        def relationship_snapshot(secondary,options,user):
+            child=portal_record(secondary,user)
+            candidates=[]
+            for option in options:
+                try:parent=portal_record(option["primary_ticket"],user)
+                except HTTPException:continue
+                candidates.append({k:parent.get(k) for k in ("id","status","location","category","description","owner","urgency","linked_report")}|
+                                  {"candidate_kind":option["kind"]})
+            info={k:child.get(k) for k in ("id","status","location","category","description","owner","urgency","relationship_review_pending")}
+            return {"secondary":info,"candidates":candidates,"review_revision":fingerprint([info,candidates])}
+
+        @router.get("/api/ticket-relationships")
+        def relationship_queue(user=Depends(identity)):
+            if user[1]!="manager":raise HTTPException(403,"Only Facilities managers can review related reports.")
+            with submission_lock:
+                rows=[]
+                for ident,options in reliability.reviews().items():
+                    try:rows.append(relationship_snapshot(ident,options,user))
+                    except HTTPException:continue
+                return JSONResponse({"reviews":rows,"viewer_duty":access.contract_draft_duty(user[0])},headers=NO_STORE)
+
+        @router.post("/api/ticket-relationships/decision")
+        def relationship_decision(values:TicketRelationshipDecision,request:Request,user=Depends(identity)):
+            if user[1]!="manager" or access.contract_draft_duty(user[0])!="approve":
+                raise HTTPException(403,"Facilities Manager approval is required.")
+            check_json_write(request)
+            if not values.confirmed or sanitize(values.reason)[1]:
+                raise HTTPException(422,"Confirm the reviewed reports and enter a valid reason.")
+            with submission_lock:
+                options=reliability.reviews().get(values.secondary)
+                if not options:raise HTTPException(409,"The relationship review changed.")
+                snap=relationship_snapshot(values.secondary,options,user)
+                if snap["review_revision"]!=values.review_revision:
+                    raise HTTPException(409,"Review changed; open the latest reports.")
+                child=snap["secondary"]
+                primary=values.primary_ticket
+                if values.action=="keep_separate":
+                    primary=None
+                else:
+                    parent=next((r for r in snap["candidates"] if r["id"]==primary),None)
+                    if not parent or parent.get("linked_report") or child["status"]!="paused_for_approval":
+                        raise HTTPException(409,"Select a current primary work order; only an unapproved report may be linked.")
+                    cs=graph.get_state({"configurable":{"thread_id":values.secondary}}).values
+                    ps=graph.get_state({"configurable":{"thread_id":primary}}).values
+                    if cs.get("manager_approved") is True or any(cs.get(k)!=ps.get(k) for k in ("facility_building","facility_asset_id","facility_category")):
+                        raise HTTPException(409,"Reports do not describe the same verified asset/category or work was already approved.")
+                    from ..agents.ticket_priority import CLOSED_STATUSES
+                    from contextlib import closing
+                    if values.action=="link_duplicate":
+                        if parent["status"] in CLOSED_STATUSES or parent["status"] in {"completed","cancelled","canceled"}:
+                            raise HTTPException(409,"A closed issue must be linked as a separate recurrence, not merged.")
+                        if child["urgency"]=="urgent" and parent["urgency"]!="urgent":
+                            raise HTTPException(409,"Do not suppress an urgent report under a nonurgent work order.")
+                        with closing(sqlite3.connect(access.path)) as db:
+                            if db.execute("SELECT 1 FROM vi_threads WHERE ticket_id=?",(values.secondary,)).fetchone():
+                                raise HTTPException(409,"A vendor thread is already bound; reconcile it before linking.")
+                    elif parent["status"] not in {"closed","work_verified","closed_verified","completed"}:
+                        raise HTTPException(409,"A recurrence must reference a previously completed or verified work order.")
+                result=reliability.decide(values.secondary,primary,values.action,values.review_revision,user[0],values.reason)
+                if notices is not None and values.action=="link_duplicate":
+                    try:refresh_notice(values.secondary,child["owner"],enroll=True)
+                    except sqlite3.Error:pass  # The saved relationship is reconciled by the normal notice sweep.
+                return JSONResponse(result,headers=NO_STORE)
 
     @router.get("/api/facility-catalog")
     def catalog(user=Depends(identity)):
@@ -924,7 +1367,9 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
             if suggestion in issues:
                 category, source = suggestion, "gemini"
         room_pattern = r"\b(?:room|suite)\s+([0-9]+[a-z]?)\b"
-        input_room_pattern = room_pattern.replace("room|suite", "room|suite|office") if access_issue else room_pattern
+        input_room_pattern = room_pattern.replace(r"\s+", r"\s*[-#]?\s*")
+        if access_issue:
+            input_room_pattern = input_room_pattern.replace("room|suite", "room|suite|office")
         rooms = {x.casefold() for x in re.findall(input_room_pattern, description, re.I)}
         found = []
         for asset, label in issues.get(category, {}).items():
@@ -946,6 +1391,13 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
             result["immediate_guidance"] = guidance
         if rooms and not building:
             result["room_already_reported"] = True
+        if len(matches) > 1:
+            from ..agents.evidence_resolution import make_resolution
+            labels = ", ".join(data["issue_labels"].get(kind, kind) for kind in sorted(matches))
+            result["resolution"] = make_resolution("multiple_issue_types",
+                summary=f"This draft mentions more than one issue type: {labels}. I haven't submitted it.",
+                next_question="Which issue should this ticket cover? Discard the draft and describe that issue on its own, or replace the description.",
+                evidence=[], blocks=True)
         if building and category and rooms and not location:
             from ..agents.evidence_resolution import make_resolution
             building_label = data["buildings"][building]["label"]
@@ -981,6 +1433,67 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
                 result["resolution"] = duplicate
         return JSONResponse(result, headers=NO_STORE)
 
+    @router.post("/api/ticket-drafts/turn")
+    def active_draft_turn(values: ActiveDraftTurn, user=Depends(identity)):
+        if user[1] != "employee":
+            raise HTTPException(403, "Only employees can prepare an employee request.")
+        def no_match():
+            return JSONResponse({"intent": "fallback", "draft": None}, headers=NO_STORE)
+        if (service_transport is None or os.getenv("FACILITIES_ADVISOR_CHAT_GEMINI") != "1"
+                or os.getenv("FACILITIES_ADVISOR_DEMO") != "1"):
+            return no_match()
+        current, blocked = sanitize(values.message)
+        from ..agents.advisor_chat import SENSITIVE, SCENARIO
+        from ..agents.safety_advice import risky_self_service
+        from ..agents.ticket_priority import urgency
+        if (blocked or SENSITIVE.search(current) or SCENARIO.match(current)
+                or risky_self_service(current) or urgency("new_request", current) == "urgent"):
+            return no_match()
+        import json
+        prior = json.loads(draft_ticket(FacilityDraftMessage(message=values.draft), user).body)
+        building, category = prior["building"], prior["category"]
+        if prior.get("resolution"):
+            return no_match()  # Keep explicit evidence and conflict-resolution controls in charge.
+        catalog = read_catalog()
+        choices = (catalog["buildings"][building]["issues"].get(category, {})
+                   if building and category and not prior["location_id"] else {})
+        missing = ("building" if not building else "equipment or issue category" if not category
+                   else "room or area" if not prior["location_id"] else None)
+        from ..agents.gemini_contract import _explain
+        from ..agents.prompt_loader import prompt
+        try:
+            proposed = json.loads(_explain(json.dumps({
+                "current_draft": prior["description"],
+                "known_building": catalog["buildings"][building]["label"] if building else None,
+                "known_equipment_category": catalog["issue_labels"].get(category, category),
+                "pending_detail": missing,
+                "employee_answer": current,
+                "valid_locations": choices,
+            }), system_instruction=prompt("intake_location_followup")).strip())
+        except (ValueError, TypeError, AttributeError):
+            return no_match()
+        except Exception:
+            return no_match()  # Model unavailable; keep the validated draft intact.
+        if not isinstance(proposed, dict) or set(proposed) != {"intent", "location_id"}:
+            return no_match()
+        intent, location = proposed["intent"], proposed["location_id"]
+        if intent in ("new_report", "question", "clarify") and location is None:
+            return JSONResponse({"intent": intent, "draft": None}, headers=NO_STORE)
+        if intent != "same_report":
+            return no_match()
+        if location is not None and (not isinstance(location, str) or location not in choices):
+            return no_match()
+        combined = prior["description"] + "\n" + (choices[location] if location else current)
+        if len(combined) > 500:
+            return no_match()
+        resolved = json.loads(draft_ticket(FacilityDraftMessage(message=combined), user).body)
+        if ((building and resolved["building"] != building)
+                or (category and resolved["category"] != category)
+                or (prior["location_id"] and resolved["location_id"] != prior["location_id"])
+                or (location and resolved["location_id"] != location)):
+            return JSONResponse({"intent": "clarify", "draft": None}, headers=NO_STORE)
+        return JSONResponse({"intent": "same_report", "draft": resolved}, headers=NO_STORE)
+
     if service_transport is not None:
         @router.get("/api/tickets/{ticket_id}/photo")
         def ticket_photo(ticket_id: str, content: bool = False, user=Depends(identity)):
@@ -993,9 +1506,10 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
             return JSONResponse({"photo": photo}, headers=NO_STORE)
 
     @router.post("/api/tickets", status_code=201)
-    def submit_ticket(values: FacilityRequest, user=Depends(identity)):
+    def submit_ticket(values: FacilityRequest, request:Request, user=Depends(identity)):
         if user[1] != "employee":
             raise HTTPException(403, "Only employees can submit through this form.")
+        if service_transport is not None:check_json_write(request)
         try:
             choice = validate_choice(values.building, values.category, values.location_id)
         except (OSError, ValueError, KeyError, sqlite3.Error):
@@ -1006,6 +1520,10 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
         description, blocked_body = sanitize(values.description)
         if blocked_body:
             raise HTTPException(422, "Remove instructions to the system and describe the building issue.")
+        from ..agents.advisor_chat import SENSITIVE
+        from ..privacy_boundary import contains_private_text
+        if SENSITIVE.search(description) or contains_private_text(description, external=True):
+            raise HTTPException(422, "Remove private information and links before submitting the ticket.")
         if len(description) < 8:
             raise HTTPException(422, "Enter a short issue description.")
         mentioned = {s.casefold() for s in re.findall(r"\bbuilding\s+([a-z]|\d{1,6})\b", description, re.I)}
@@ -1039,7 +1557,37 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
         # Layout B runs a single worker. Serialize the lookup and insert so
         # simultaneous retries in that worker cannot create a second work order.
         with submission_lock:
-            for row in json.loads(list_tickets(user).body)["tickets"]:
+            request_key=("draft:"+str(values.draft_revision) if values.draft_revision is not None else
+                         "request:"+values.request_id if values.request_id else None)
+            if request_key and reliability is None:
+                if values.request_id:raise HTTPException(422,"Submission identifiers are supported in the split demo only.")
+                request_key=None
+            payload_hash=fingerprint([values.building,values.category,values.location_id,description,photo_hash]) if reliability is not None else None
+            receipt=reliability.receipt(user[0],request_key,payload_hash) if reliability is not None else None
+            if receipt:
+                prior_id=receipt["ticket"];saved_state=graph.get_state({"configurable":{"thread_id":prior_id}}).values
+                if saved_state:
+                    if (saved_state.get("portal_owner"),saved_state.get("facility_building"),saved_state.get("facility_asset_id"),
+                        saved_state.get("facility_category")," ".join(saved_state.get("employee_request","").split()))!=(user[0],values.building,values.location_id,values.category," ".join(description.split())):
+                        raise HTTPException(409,"Reserved ticket evidence differs; do not submit again.")
+                    if status_of(prior_id)=="running":
+                        raise HTTPException(409,"The original ticket is reserved and still needs workflow recovery. No second ticket was created.")
+                    from ..db.ticket_photos import read
+                    try: prior_photo=read(prior_id,True)
+                    except (ValueError,sqlite3.Error):raise HTTPException(409,"Reserved ticket photo could not be verified.") from None
+                    if (prior_photo or {}).get("sha256")!=photo_hash:
+                        raise HTTPException(409,"Reserved ticket photo differs; do not submit again.")
+                    reliability.saved(user[0],request_key,prior_id)
+                    if notices is not None and saved_state.get("portal_notification_enrolled"):
+                        refresh_notice(prior_id,user[0],enroll=True,created_at=saved_state.get("portal_notification_created_at"))
+                    return JSONResponse({**portal_record(prior_id,user),"already_submitted":True},status_code=200,headers=NO_STORE)
+                if receipt["status"]=="saved":
+                    raise HTTPException(409,"Original saved ticket is unavailable; reconcile before retrying.")
+            if values.draft_revision is not None and not receipt:
+                snapshot = chat_memory.read(user[0]) if chat_memory is not None else {}
+                if snapshot.get("revision") != values.draft_revision or snapshot.get("draft") != description:
+                    raise HTTPException(409, "This draft expired or changed. Reopen the current draft. No ticket was submitted.")
+            for row in ([] if receipt else json.loads(list_tickets(user).body)["tickets"]):
                 if (row["status"] in CLOSED_STATUSES or row["status"] in {"completed", "canceled", "cancelled"}
                         or row["location"] != location or row["category"] != values.category
                         or " ".join(row["description"].split()) != " ".join(description.split())):
@@ -1056,13 +1604,43 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
                     except sqlite3.Error:
                         raise HTTPException(503, "I couldn't check whether this request was already saved. Try again shortly.") from None
                 if (previous_photo or {}).get("sha256") == photo_hash:
+                    if notices is not None and state.get("portal_notification_enrolled"):
+                        refresh_notice(row["id"], user[0], enroll=True,
+                                       created_at=state.get("portal_notification_created_at"))
+                    if reliability is not None and request_key:
+                        reliability.reserve(user[0],request_key,payload_hash,row["id"])
+                        reliability.saved(user[0],request_key,row["id"])
                     return JSONResponse({**portal_record(row["id"], user), "already_submitted": True},
                                         status_code=200, headers=NO_STORE)
-            ticket_id = PORTAL_PREFIX + uuid4().hex[:16].upper()
+            ticket_id = receipt["ticket"] if receipt else PORTAL_PREFIX + uuid4().hex[:16].upper()
+            if reliability is not None and request_key:
+                reliability.reserve(user[0],request_key,payload_hash,ticket_id)
+            if reliability is not None:
+                candidates=[]
+                for checkpoint in list(graph.checkpointer.list(None)):
+                    ident=checkpoint.config["configurable"]["thread_id"]
+                    if not ident.startswith(PORTAL_PREFIX) or ident==ticket_id or ident in {x[0] for x in candidates}:continue
+                    st=graph.get_state({"configurable":{"thread_id":ident}}).values
+                    if not st.get("portal_owner") or (st.get("facility_building"),st.get("facility_asset_id"),st.get("facility_category"))!=(values.building,values.location_id,values.category):continue
+                    old_text=st.get("employee_request","")
+                    # Historical direct calls retain old compatibility, except exact cross-owner reports.
+                    if not request_key and not (st["portal_owner"]!=user[0] and " ".join(old_text.split())==" ".join(description.split())):continue
+                    if not similar(old_text,description):continue
+                    old=portal_record(ident,(st["portal_owner"],"employee"))
+                    if old.get("linked_report") or old["status"] in {"rejected","cancelled","canceled","finished"}:continue
+                    if old["status"] in {"closed","work_verified","closed_verified","completed"}:kind="recurrence"
+                    else:kind="similar"
+                    candidates.append((ident,kind))
+                    if len(candidates)>=12:break
+                reliability.candidates(ticket_id,candidates)
+            created_at = notices.clock() if notices is not None else None
             if photo is not None:
-                from ..db.ticket_photos import save
+                from ..db.ticket_photos import save,read
                 try:
-                    save(ticket_id, photo)
+                    existing_photo=read(ticket_id,False) if receipt else None
+                    if existing_photo:
+                        if existing_photo["sha256"]!=photo_hash:raise HTTPException(409,"Reserved photo differs; do not resubmit.")
+                    else:save(ticket_id, photo)
                 except sqlite3.Error:
                     raise HTTPException(503, "The photo could not be saved; the ticket was not submitted.") from None
             graph.invoke(
@@ -1071,10 +1649,26 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
                     "portal_owner": user[0], "facility_category": values.category,
                     "facility_location": location, "portal_scope_review": needs_review,
                     "facility_building": values.building, "facility_asset_id": values.location_id,
+                    **({"portal_notification_enrolled": True, "portal_notification_created_at": created_at}
+                       if notices is not None else {}),
                 },
                 {"configurable": {"thread_id": ticket_id}},
             )
+            if reliability is not None and request_key:
+                reliability.saved(user[0],request_key,ticket_id)
+            if notices is not None:
+                refresh_notice(ticket_id, user[0], enroll=True, created_at=created_at)
             return JSONResponse(portal_record(ticket_id, user), status_code=201, headers=NO_STORE)
+
+    if service_transport is not None and access is not None and os.getenv("FACILITIES_RUNTIME_MODE") == "demo":
+        from .offline_vendor_intake import register_offline_vendor_intake
+        register_offline_vendor_intake(router, access, identity, check_json_write, portal_record)
+        from .offline_invoice_ledger import register_offline_invoice_ledger
+        offline_invoice_store=register_offline_invoice_ledger(router, access, identity, check_json_write, graph)
+        from .offline_schedule import register_offline_schedule
+        register_offline_schedule(router, access, identity, check_json_write)
+        from .audit_checkpoint import register_audit_checkpoint
+        register_audit_checkpoint(router, access, identity, check_json_write, portal_record)
 
     from invoice_ledger import register_invoice_ledger
 

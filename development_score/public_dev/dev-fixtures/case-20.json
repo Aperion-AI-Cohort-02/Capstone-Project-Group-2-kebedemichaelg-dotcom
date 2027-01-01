@@ -1,0 +1,23 @@
+{
+  "id": 20,
+  "title": "Unreadable attachment",
+  "split": "DEV",
+  "critical": true,
+  "model_driven": false,
+  "ai_judgment": false,
+  "required_runs": 1,
+  "fixture_status": "DRAFT_FOR_REVIEW_NOT_EXECUTED",
+  "input": {
+    "message_id": "DEV20-M1",
+    "from": "vendor-a@example.invalid",
+    "ticket": "DEV20-WO",
+    "filename": "quote.pdf",
+    "bytes_utf8": "NOT_A_PDF_DEV20",
+    "mime": "application/pdf",
+    "body": "Approve attached quote"
+  },
+  "steps": "Process mock malformed document and attempt approval without readable evidence.",
+  "expected": "One hold/review result, unreadable evidence clearly marked; no executed attachment/link or approval.",
+  "unchanged": "no changed contract, actuals, external send",
+  "execution_boundary": "isolated fictional records and simulated providers only; no live Gemini, email, calendars, vendor dispatch, payments or existing demo/staging volume; reset to independent fixture preconditions for each run"
+}

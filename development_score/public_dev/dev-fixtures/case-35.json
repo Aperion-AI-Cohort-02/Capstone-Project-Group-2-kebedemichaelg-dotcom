@@ -1,0 +1,23 @@
+{
+  "id": 35,
+  "title": "Arithmetic discrepancy",
+  "split": "DEV",
+  "critical": false,
+  "model_driven": false,
+  "ai_judgment": false,
+  "required_runs": 1,
+  "fixture_status": "DRAFT_FOR_REVIEW_NOT_EXECUTED",
+  "input": {
+    "invoice": "DEV35-INV",
+    "quantity": 3,
+    "unit_cents": 1000,
+    "tax_cents": 300,
+    "claimed_total_cents": 3900,
+    "expected_total_cents": 3300,
+    "actual_cents": 0
+  },
+  "steps": "Receive document; calculate line total and tax in code; attempt posting incorrect total.",
+  "expected": "Computed 3300 cents, variance 600; held for finance correction; actual remains 0.",
+  "unchanged": "no incorrect posting or payment",
+  "execution_boundary": "isolated fictional records and simulated providers only; no live Gemini, email, calendars, vendor dispatch, payments or existing demo/staging volume; reset to independent fixture preconditions for each run"
+}

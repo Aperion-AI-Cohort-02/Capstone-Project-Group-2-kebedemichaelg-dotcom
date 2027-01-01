@@ -3,6 +3,7 @@ from contextlib import closing
 from pathlib import Path
 import re
 import sqlite3
+from backend.src.facilities.db.classroom_sqlite import connect_sqlite
 
 from .advisor_chat import AGREEMENT_TYPES, SCENARIO, SENSITIVE, TICKET_REFERENCE
 from .evidence_resolution import LookupOutcome
@@ -81,7 +82,7 @@ def answer_contract_payments(message, contracts, linked_work, conversation=()):
     by_contract = {ident: [] for ident in selected_ids}
     ticket_contract = linked_work()
     try:
-        with closing(sqlite3.connect(Path(_ledger_path()).resolve().as_uri()+"?mode=ro", uri=True)) as db:
+        with closing(connect_sqlite(Path(_ledger_path()).resolve().as_uri()+"?mode=ro", uri=True)) as db:
             invoices = db.execute("SELECT id,work_order,status,cents,paid_at FROM invoices ORDER BY id").fetchall()
     except (sqlite3.Error, OSError):
         return _result("The demo invoice ledger is unavailable, so I can't verify payment status right now.",

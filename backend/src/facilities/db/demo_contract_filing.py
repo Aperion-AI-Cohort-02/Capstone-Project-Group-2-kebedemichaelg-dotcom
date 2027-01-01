@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
 import sqlite3
+from backend.src.facilities.db.classroom_sqlite import connect_sqlite, derived_path
 
 from ..api.split_app import require_demo_mode
 
@@ -75,8 +76,8 @@ def file_verified_fixture(*, root, proposal_id, vendor_id, document_kind, pdf,
             or verification.approved_revision != approval.revision
             or verification.pdf_digest != digest):
         return "hold_revision_or_document"
-    path = Path(root) / "fictional-contract-filing.sqlite"
-    with closing(sqlite3.connect(path)) as db, db:
+    path = derived_path(root, "fictional-contract-filing.sqlite")
+    with closing(connect_sqlite(path)) as db, db:
         db.execute(SCHEMA)
         db.execute("BEGIN IMMEDIATE")
         existing = db.execute("""SELECT vendor_id, contract_id, approved_revision, signed_digest

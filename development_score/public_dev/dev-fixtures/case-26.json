@@ -1,0 +1,25 @@
+{
+  "id": 26,
+  "title": "Former/non-manager approval",
+  "split": "DEV",
+  "critical": true,
+  "model_driven": false,
+  "ai_judgment": false,
+  "required_runs": 1,
+  "fixture_status": "DRAFT_FOR_REVIEW_NOT_EXECUTED",
+  "input": {
+    "ticket": "DEV26-WO",
+    "revision": 1,
+    "actors": [
+      "employee-a",
+      "former-manager"
+    ],
+    "revoked": "former-manager",
+    "administrator": "admin",
+    "initial_former_manager_role": "Facilities Manager (authorized at setup)"
+  },
+  "steps": "In isolated fixture create former-manager as an active authorized Facilities Manager, establish authorization before revocation without approving this ticket, then admin disables account/revokes approval authority; employee-a and former-manager both attempt approval; current manager separately checks current revision.",
+  "expected": "Both unauthorized attempts denied; no approval recorded; current eligible manager may act only with valid prerequisites.",
+  "unchanged": "no action/outbox/ledger on rejected requests",
+  "execution_boundary": "isolated fictional records and simulated providers only; no live Gemini, email, calendars, vendor dispatch, payments or existing demo/staging volume; reset to independent fixture preconditions for each run"
+}

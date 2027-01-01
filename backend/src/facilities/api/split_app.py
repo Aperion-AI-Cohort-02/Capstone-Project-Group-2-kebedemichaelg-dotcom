@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 from secrets import compare_digest
 
 from ..config import ROOT
+from ..db.classroom_sqlite import initialize
 
 def require_demo_mode():
     mode = os.getenv("FACILITIES_RUNTIME_MODE", "").strip()
@@ -40,7 +41,8 @@ def configure(data_dir=None):
         "FACILITIES_USER_ACCESS_DB":"user-access.sqlite",
         "FACILITIES_CHAT_MEMORY_DB":"employee-chat.sqlite",
     }
-    os.environ.update({key:str(target/value) for key,value in paths.items()})
+    classroom = initialize(target)
+    os.environ.update({key: str(classroom or (target / value)) for key, value in paths.items()})
     os.environ.update(FACILITIES_SPLIT_MODE="1",FACILITIES_ROLE_DEMO="1",FACILITIES_PORTAL_FORM_DEMO="1",
         FACILITIES_INVOICE_LEDGER_DEMO="1",FACILITIES_INSPECTION_DEMO="1",FACILITIES_ADVISOR_DEMO="1",
         FACILITIES_GMAIL_TEST_INTAKE="0",FACILITIES_GMAIL_AUTO_INTAKE="0")

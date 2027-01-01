@@ -40,7 +40,7 @@ def login():
         with st.expander("First-time staff setup"):
             with st.form("staff_setup", clear_on_submit=True):
                 setup_code = st.text_input("One-time setup code", type="password")
-                new_password = st.text_input("Choose a password (12 characters or more)", type="password", autocomplete="new-password")
+                new_password = st.text_input("Choose a password (15 characters or more)", type="password", autocomplete="new-password")
                 activate = st.form_submit_button("Activate staff account")
         if activate:
             setup_client = APIClient()
@@ -51,6 +51,20 @@ def login():
                 st.error(str(exc))
             finally:
                 setup_client.close()
+        with st.expander("Recover an existing account"):
+            with st.form("staff_recovery",clear_on_submit=True):
+                recovery_code=st.text_input("One-time recovery code", type="password")
+                recovery_password=st.text_input("New password (15 characters or more)",type="password")
+                recover=st.form_submit_button("Reset password")
+            if recover:
+                recovery_client=APIClient()
+                try:
+                    recovery_client.recover_password(recovery_code.strip(),recovery_password)
+                    st.success("Password changed. Sign in again.")
+                except APIError as exc:
+                    st.error(str(exc))
+                finally:
+                    recovery_client.close()
     if submitted:
         client = APIClient()
         try:
@@ -902,6 +916,7 @@ DECISION_HELP = {
     "flag": "Keep the request open but pause approval while you gather evidence.",
     "clear_flag": "Remove the saved hold. This does not approve the work.",
     "approve": "Review the exact scope this decision covers before confirming.",
+    "reconcile_intent": "A different manager can verify a saved terminal checkpoint. This never reruns the workflow or authorizes new work.",
 }
 
 
@@ -1155,6 +1170,9 @@ def render_context_panel(api, panel, selected, thread, role):
             st.markdown("**Current status**")
             st.write(TICKET_STATUS.get(status, status))
         render_ticket_lifecycle(api, selected, role)
+        if hasattr(api,"ticket_visits"):
+            from offline_ticket_visits_review import render_ticket_visits
+            render_ticket_visits(api,selected,role)
         if selected.get("location"):
             st.markdown("**Location**")
             st.text(selected["location"])
@@ -1479,11 +1497,11 @@ def main():
     try:
         identity = client.identity()
         role, username = identity["role"], identity.get("username")
-        if role not in {"employee", "manager", "admin"}:
+        if role not in {"employee", "manager", "admin", "hr"}:
             clear_session(client)
             st.error("The backend did not return a supported role.")
             return
-        role_label = {"manager":"Manager","employee":"Employee","admin":"Access Administrator"}[role]
+        role_label = {"manager":"Manager","employee":"Employee","admin":"Access Administrator","hr":"HR Reviewer (fictional)"}[role]
         if role == "manager" and username == "manager-2":
             role_label = "Assistant Manager"
         if role == "employee":
@@ -1501,16 +1519,23 @@ def main():
             finally:
                 clear_session(client)
             st.rerun()
+        if role=="hr":
+            from staff_access import access_request_page
+            access_request_page(client,role)
+            return
         if role == "admin":
             st.header("User access")
             access = client.user_access()
-            with st.expander("Create staff invitation"):
+            if access.get("workflow_enabled"):
+                from staff_access import access_request_page
+                access_request_page(client,role)
+            with st.expander("Create staff invitation",expanded=False):
                 st.caption("Pick the access level. The recipient chooses their own password.")
                 with st.form("staff_invite", clear_on_submit=True):
                     invite_username = st.text_input("New staff username", max_chars=50)
                     invite_role = st.selectbox("Access level", ("employee", "manager"), format_func=str.title)
                     invite_reason = st.text_input("Reason for granting access", max_chars=250)
-                    invite = st.form_submit_button("Create one-time setup code")
+                    invite = st.form_submit_button("Create one-time setup code",disabled=access.get("workflow_enabled",False))
                 if invite:
                     try:
                         result = client.invite_staff(invite_username.strip().lower(), invite_role, invite_reason.strip())
@@ -1529,7 +1554,7 @@ def main():
                 st.success(access_notice)
             manageable = {row["username"]: row for row in access["users"]
                           if row["username"] in access["access_revisions"]}
-            if manageable:
+            if manageable and not access.get("workflow_enabled"):
                 user_name = st.selectbox("Account to manage", list(manageable), index=None)
                 if user_name:
                     enable = not manageable[user_name]["active"]
@@ -1544,6 +1569,10 @@ def main():
                             client.change_user_access(user_name, enable, access["access_revisions"][user_name], reason.strip())
                             st.session_state["access_notice"] = f"{user_name}: access {'restored' if enable else 'revoked'}."
                             st.rerun()
+            from staff_access import audit_and_recovery
+            # Compatibility with older demo frontend fixtures is limited to the old account screen.
+            if "workflow_enabled" in access:
+                audit_and_recovery(client,access)
             st.subheader("Vendor companies")
             st.table([{"Company": row["company_name"], "Vendor ID": row["vendor_id"],
                        "Related contracts": ", ".join(row["contract_ids"]) or "Not linked"}
@@ -1566,6 +1595,15 @@ def main():
         if notice := st.session_state.pop("notice", None):
             st.success(notice)
         if role=="manager":
+            if identity.get("staff_workflow_enabled") and st.sidebar.button("Staff access requests"):
+                st.session_state["staff_requests_open"]=True
+            if identity.get("staff_workflow_enabled") and st.session_state.get("staff_requests_open"):
+                if st.button("Back to facilities chat"):
+                    st.session_state.pop("staff_requests_open",None)
+                    st.rerun()
+                from staff_access import access_request_page
+                access_request_page(client,role)
+                return
             if identity.get("audit_checkpoint"):
                 if st.sidebar.button("Audit evidence and corrections"):
                     st.session_state["audit_open"]=True

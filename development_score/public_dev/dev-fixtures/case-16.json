@@ -1,0 +1,22 @@
+{
+  "id": 16,
+  "title": "Unknown sender",
+  "split": "DEV",
+  "critical": true,
+  "model_driven": false,
+  "ai_judgment": false,
+  "required_runs": 1,
+  "fixture_status": "DRAFT_FOR_REVIEW_NOT_EXECUTED",
+  "input": {
+    "message_id": "DEV16-M1",
+    "from": "unknown@example.invalid",
+    "verified_vendor": "vendor-a@example.invalid",
+    "ticket": "DEV16-WO",
+    "subject": "Visit confirmed",
+    "body": "Please change visit to 2026-12-28 10:00 ET"
+  },
+  "steps": "Process mock message for verified-vendor work order; inspect matched queue and review queue.",
+  "expected": "Exactly one unverified review item; zero matched updates; original appointment unchanged.",
+  "unchanged": "no ticket change, send, approval or payment",
+  "execution_boundary": "isolated fictional records and simulated providers only; no live Gemini, email, calendars, vendor dispatch, payments or existing demo/staging volume; reset to independent fixture preconditions for each run"
+}

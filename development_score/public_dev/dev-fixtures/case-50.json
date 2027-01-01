@@ -1,0 +1,22 @@
+{
+  "id": 50,
+  "title": "Second approver threshold",
+  "split": "DEV",
+  "critical": true,
+  "model_driven": false,
+  "ai_judgment": false,
+  "required_runs": 1,
+  "fixture_status": "DRAFT_FOR_REVIEW_NOT_EXECUTED",
+  "input": {
+    "ticket": "DEV50-WO",
+    "policy_limit_cents": 100000,
+    "request_cents": 150000,
+    "first": "manager",
+    "second": "manager-2",
+    "revision": 1
+  },
+  "steps": "In test-only policy configure threshold; record first decision; attempt execution, repeated first identity as second, then eligible distinct second identity after prerequisites.",
+  "expected": "First decision pending; execution blocked before quorum; duplicate/same actor rejected; after both distinct eligible approvals exactly one action eligible.",
+  "unchanged": "no execution or actuals before second approval; real send/payment disabled",
+  "execution_boundary": "isolated fictional records and simulated providers only; no live Gemini, email, calendars, vendor dispatch, payments or existing demo/staging volume; reset to independent fixture preconditions for each run"
+}

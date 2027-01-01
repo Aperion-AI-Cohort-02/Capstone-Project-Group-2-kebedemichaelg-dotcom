@@ -8,6 +8,7 @@ from difflib import SequenceMatcher
 from hashlib import sha256
 from pathlib import Path
 import os, re, sqlite3
+from backend.src.facilities.db.classroom_sqlite import connect_sqlite
 from fastapi import HTTPException
 
 from .offline_vendor_outbox import OfflineVendorOutbox
@@ -214,7 +215,7 @@ class OfflineInvoiceLedger(OfflineVendorOutbox):
         # Legacy demo invoices must never be double-counted in this parallel fictional ledger.
         path=Path(os.environ["FACILITIES_INVOICE_DB"])
         if not path.is_file():return False
-        with closing(sqlite3.connect(path.resolve().as_uri()+"?mode=ro",uri=True)) as db:
+        with closing(connect_sqlite(path.resolve().as_uri()+"?mode=ro",uri=True)) as db:
             if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='invoices'").fetchone():return False
             return bool(db.execute("SELECT 1 FROM invoices WHERE work_order=?",(ticket,)).fetchone())
 
@@ -224,7 +225,7 @@ class OfflineInvoiceLedger(OfflineVendorOutbox):
         path=Path(os.environ["FACILITIES_INVOICE_DB"])
         if not path.is_file():return None
         try:
-            with closing(sqlite3.connect(path.resolve().as_uri()+"?mode=ro",uri=True,timeout=5)) as db:
+            with closing(connect_sqlite(path.resolve().as_uri()+"?mode=ro",uri=True,timeout=5)) as db:
                 db.row_factory=sqlite3.Row
                 if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='portal_service_reports'").fetchone():return None
                 report=invoice_ledger._verified_report(db,self.graph,row["ticket_id"])

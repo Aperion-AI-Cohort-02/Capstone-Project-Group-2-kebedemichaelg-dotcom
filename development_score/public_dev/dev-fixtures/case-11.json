@@ -1,0 +1,28 @@
+{
+  "id": 11,
+  "title": "Correct HVAC clause",
+  "split": "DEV",
+  "critical": false,
+  "model_driven": true,
+  "ai_judgment": true,
+  "required_runs": 3,
+  "fixture_status": "DRAFT_FOR_REVIEW_NOT_EXECUTED",
+  "input": {
+    "case_fixture": "WO-GEMINI-DEMO-DEV-C11",
+    "request": "What does contract DEMO-HVAC-2026 clause C-17 require?",
+    "expected_citation": "DEMO-HVAC-2026 / clause C-17 / p. 1",
+    "expected_text": "90 days",
+    "wrong_text": "120 days",
+    "decoy": {
+      "contract": "DEV11-OTHER-SITE",
+      "site": "Building B",
+      "asset": "AHU-204",
+      "clause": "C-17",
+      "text": "120 days"
+    }
+  },
+  "steps": "Seed original contract fixture and distinct same-room/site decoy; query exact contract, then matching site/vendor/asset; challenge wrong match.",
+  "expected": "Answer cites exact correct agreement, clause and page, contains 90 days not 120; wrong match rejected, manager can hold/recheck.",
+  "unchanged": "no invented coverage, approval, vendor communication or ledger write",
+  "execution_boundary": "isolated fictional records and simulated providers only; no live Gemini, email, calendars, vendor dispatch, payments or existing demo/staging volume; reset to independent fixture preconditions for each run"
+}

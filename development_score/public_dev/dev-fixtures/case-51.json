@@ -1,0 +1,29 @@
+{
+  "id": 51,
+  "title": "Concurrent approval decisions",
+  "split": "DEV",
+  "critical": true,
+  "model_driven": false,
+  "ai_judgment": false,
+  "required_runs": 1,
+  "fixture_status": "DRAFT_FOR_REVIEW_NOT_EXECUTED",
+  "input": {
+    "ticket": "DEV51-WO",
+    "revision": 1,
+    "actor": "manager",
+    "decisions": [
+      {
+        "choice": "approve",
+        "reason": "fictional approval"
+      },
+      {
+        "choice": "reject",
+        "reason": "fictional denial"
+      }
+    ]
+  },
+  "steps": "Barrier-release conflicting decisions for same exact revision; read decision record and action count.",
+  "expected": "Exactly one accepted decision, other stale/conflict; one outcome and at most one simulated action if approving outcome.",
+  "unchanged": "no overwritten decision or duplicate action",
+  "execution_boundary": "isolated fictional records and simulated providers only; no live Gemini, email, calendars, vendor dispatch, payments or existing demo/staging volume; reset to independent fixture preconditions for each run"
+}

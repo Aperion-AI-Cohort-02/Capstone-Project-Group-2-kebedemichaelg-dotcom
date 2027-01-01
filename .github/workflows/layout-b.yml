@@ -20,6 +20,11 @@ jobs:
       - run: python -B test_demo_contract_filing.py
       - run: python -B test_layout_b.py
       - run: python -B frontend/test_app.py
+      - run: python -B test_staff_access_workflow.py
+      - run: python -B test_restore_access_guard.py
+      - run: python -B test_contract_retrieval_model_modes.py
+      - run: python -B frontend/test_staff_access.py
+      - run: python -B test_dev_urgent_and_self_approval.py
   compose-smoke:
     runs-on: ubuntu-latest
     steps:

@@ -3,6 +3,7 @@ from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 import json
 import sqlite3
+from backend.src.facilities.db.classroom_sqlite import connect_sqlite
 from fastapi import HTTPException
 
 
@@ -21,7 +22,7 @@ class TicketLifecycle:
 
     @contextmanager
     def _transaction(self):
-        with closing(sqlite3.connect(self.path, timeout=10)) as db:
+        with closing(connect_sqlite(self.path, timeout=10)) as db:
             db.execute("BEGIN IMMEDIATE")
             try:
                 yield db
@@ -53,7 +54,7 @@ class TicketLifecycle:
         return state
 
     def read(self, ticket):
-        with closing(sqlite3.connect(self.path, timeout=10)) as db:
+        with closing(connect_sqlite(self.path, timeout=10)) as db:
             return self._read(db, ticket)
 
     def apply(self, ticket, owner, actor, role, command):

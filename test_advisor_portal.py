@@ -7,7 +7,7 @@ import os
 import sqlite3
 
 from fastapi.testclient import TestClient
-from role_portal import DEMO_USERS
+from backend.src.facilities.db.demo_accounts import DEMO_USERS
 
 
 def check(ok,message):

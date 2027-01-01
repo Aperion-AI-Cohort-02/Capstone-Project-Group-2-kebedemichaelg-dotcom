@@ -10,10 +10,12 @@ class Confirmed(BaseModel):
     confirmed:bool=Field(strict=True)
     reason:str
     today:date
+    clock_at:str|None=None
 class Register(Confirmed):
     document_id:str
     document_sha:str=Field(pattern=r"^[0-9a-f]{64}$")
     due:date
+    due_at:str|None=None
     notice_days:int=Field(strict=True,ge=1,le=90)
 class Reminder(Confirmed):
     revision:int=Field(strict=True,ge=1)

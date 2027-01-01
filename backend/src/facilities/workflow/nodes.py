@@ -56,7 +56,7 @@ def doc_lens(state: FacilityState) -> dict:
     scope = []
     if re.search(r"\b(?:routine|scheduled|planned|preventive|monthly|quarterly|annual)\b", request, re.I):
         scope.append("scheduled maintenance")
-    if re.search(r"\b(?:too hot|too cold|fault|troubleshoot\w*|diagnos\w*|not working|not starting|broken|repair\w*|extra visit)\b", request,re.I):
+    if re.search(r"\b(?:too hot|too cold|fault|troubleshoot\w*|diagnos\w*|not working|not starting|not running|broken|repair\w*|extra visit)\b", request,re.I):
         scope.append("diagnostic troubleshooting")
     if re.search(r"\b(?:modernization|third-party inspection|fuel delivery|capital replacement|wildlife removal|structural exclusion)\b",request,re.I):
         scope.append("capital replacement")

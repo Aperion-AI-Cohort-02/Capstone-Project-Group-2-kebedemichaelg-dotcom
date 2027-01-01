@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import sqlite3
+from backend.src.facilities.db.classroom_sqlite import connect_sqlite, derived_path
 from uuid import uuid4
 
 from .demo_spend import _pdf
@@ -56,7 +57,7 @@ def wants_proposal_queue(message):
 def _database():
     from ..api.split_app import require_demo_mode
     require_demo_mode()
-    return Path(os.environ["FACILITIES_SPLIT_DATA_DIR"]) / "demo-vendor-proposals.sqlite"
+    return derived_path(os.environ["FACILITIES_SPLIT_DATA_DIR"], "demo-vendor-proposals.sqlite")
 
 
 def _fictional_pdf():
@@ -115,7 +116,7 @@ def store_demo_reply(*, message_id, sender, thread, verified, claimed_work_order
     if status != "pending_review":
         note, kind = None, "hold"  # Never present unverified mail as matched evidence.
     path = _database()
-    with closing(sqlite3.connect(path)) as db, db:
+    with closing(connect_sqlite(path)) as db, db:
         db.execute("PRAGMA foreign_keys=ON")
         db.execute("BEGIN IMMEDIATE")
         db.execute("""CREATE TABLE IF NOT EXISTS proposal_inbox (
@@ -165,7 +166,7 @@ def queue():
     path = _database()
     if not path.is_file():
         return []
-    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+    with closing(connect_sqlite(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
         duplicates = {}
         if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='duplicate_proposal_receipts'").fetchone():
             duplicates = dict(db.execute(
@@ -194,7 +195,7 @@ def document(ident):
     path = _database()
     if not path.is_file():
         return None
-    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+    with closing(connect_sqlite(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
         columns = {row[1] for row in db.execute("PRAGMA table_info(proposal_inbox)")}
         kind_column = "intake_kind" if "intake_kind" in columns else "'quote'"
         row = db.execute(f"SELECT pdf, {kind_column} FROM proposal_inbox WHERE message_id=? AND status='pending_review'",
@@ -236,7 +237,7 @@ def review_history(ident):
     path = _database()
     if not path.is_file():
         return None
-    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+    with closing(connect_sqlite(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
         try:
             revision = _review_source(db, ident)
         except sqlite3.OperationalError as exc:
@@ -267,7 +268,7 @@ def save_review(ident, *, revision, action, comment, reviewer):
     path = _database()
     if not path.is_file():
         return False
-    with closing(sqlite3.connect(path)) as db, db:
+    with closing(connect_sqlite(path)) as db, db:
         db.execute("PRAGMA foreign_keys=ON")
         db.execute("BEGIN IMMEDIATE")
         if _review_source(db, ident) != revision:
@@ -341,7 +342,7 @@ def recommend_draft_for_signature(ident, *, revision, reviewer, reason, confirme
     path = _database()
     if not path.is_file():
         return None
-    with closing(sqlite3.connect(path)) as db, db:
+    with closing(connect_sqlite(path)) as db, db:
         db.execute("PRAGMA foreign_keys=ON")
         db.execute("BEGIN IMMEDIATE")
         if not _draft_revision_matches(db, ident, revision) or _draft_approval(db, ident, revision):
@@ -378,7 +379,7 @@ def approve_draft_for_signature(ident, *, revision, reviewer, reason, confirmed,
     path = _database()
     if not path.is_file():
         return None
-    with closing(sqlite3.connect(path)) as db, db:
+    with closing(connect_sqlite(path)) as db, db:
         db.execute("PRAGMA foreign_keys=ON")
         db.execute("BEGIN IMMEDIATE")
         if not _draft_revision_matches(db, ident, revision) or lookup_duty(reviewer) != "approve":

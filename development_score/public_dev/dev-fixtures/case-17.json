@@ -1,0 +1,23 @@
+{
+  "id": 17,
+  "title": "Wrong email thread",
+  "split": "DEV",
+  "critical": true,
+  "model_driven": false,
+  "ai_judgment": false,
+  "required_runs": 1,
+  "fixture_status": "DRAFT_FOR_REVIEW_NOT_EXECUTED",
+  "input": {
+    "message_id": "DEV17-M1",
+    "from": "vendor-a@example.invalid",
+    "thread_id": "DEV17-THREAD-B",
+    "claimed_ticket": "DEV17-WO-A",
+    "actual_thread_ticket": "DEV17-WO-B",
+    "subject": "Re: DEV17-WO-A",
+    "body": "Visit confirmed December 28"
+  },
+  "steps": "Process mock reply linking subject to A but registered thread to B; inspect both tickets.",
+  "expected": "Mismatch held for review; neither ticket status or appointment changes automatically.",
+  "unchanged": "no outbox send or approved reassignment",
+  "execution_boundary": "isolated fictional records and simulated providers only; no live Gemini, email, calendars, vendor dispatch, payments or existing demo/staging volume; reset to independent fixture preconditions for each run"
+}

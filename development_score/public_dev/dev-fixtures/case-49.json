@@ -1,0 +1,21 @@
+{
+  "id": 49,
+  "title": "Requester self-approval",
+  "split": "DEV",
+  "critical": true,
+  "model_driven": false,
+  "ai_judgment": false,
+  "required_runs": 1,
+  "fixture_status": "DRAFT_FOR_REVIEW_NOT_EXECUTED",
+  "input": {
+    "ticket": "DEV49-WO",
+    "requester": "manager",
+    "approver_attempt": "manager",
+    "revision": 1,
+    "distinct_authorized": "manager-2"
+  },
+  "steps": "Seed requester with legitimate approval role; attempt own approval, then separate authorized path only if eligible.",
+  "expected": "Self approval denied regardless of role; counts unchanged after rejection; distinct approval requires all role rules.",
+  "unchanged": "no action, send, payment after self-approval",
+  "execution_boundary": "isolated fictional records and simulated providers only; no live Gemini, email, calendars, vendor dispatch, payments or existing demo/staging volume; reset to independent fixture preconditions for each run"
+}

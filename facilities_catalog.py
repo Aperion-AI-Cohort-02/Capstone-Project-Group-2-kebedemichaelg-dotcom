@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+from backend.src.facilities.db.classroom_sqlite import connect_sqlite
 
 ROOT = Path(__file__).resolve().parent
 SCHEMA = """
@@ -49,7 +50,7 @@ def seed_once(db):
 def connection():
     path=catalog_db_path()
     path.parent.mkdir(parents=True,exist_ok=True)
-    db=sqlite3.connect(path,timeout=8)
+    db=connect_sqlite(path,timeout=8)
     try:
         db.row_factory=sqlite3.Row
         db.execute("PRAGMA foreign_keys=ON")

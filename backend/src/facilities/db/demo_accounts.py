@@ -35,6 +35,9 @@ def provision_demo_access(path, settings):
     new_finance=bool(len(finance)>=12 and finance not in {password for _, password in seeds.values()}
                      and not any(row["username"]=="finance-reviewer" for row in access.list_access()))
     if new_finance:seeds["finance-reviewer"]=("employee",finance)
+    hr = settings.get("FACILITIES_HR_PASSWORD", "")
+    if len(hr) >= 15 and hr not in {password for _, password in seeds.values()}:
+        seeds["hr-demo"] = ("hr", hr)
     access.bootstrap(seeds)
     if new_finance:access.seed_finance_reviewer("finance-reviewer")
     # Explicit demo grants. Action authorization queries the stored permission, never a username.

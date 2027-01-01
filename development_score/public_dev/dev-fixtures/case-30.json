@@ -1,0 +1,20 @@
+{
+  "id": 30,
+  "title": "Provider timeout",
+  "split": "DEV",
+  "critical": true,
+  "model_driven": false,
+  "ai_judgment": false,
+  "required_runs": 1,
+  "fixture_status": "DRAFT_FOR_REVIEW_NOT_EXECUTED",
+  "input": {
+    "action_id": "DEV30-A1",
+    "recipient": "vendor-a@example.invalid",
+    "provider_mode": "accept_then_timeout",
+    "reconciliation_result": "already_delivered"
+  },
+  "steps": "Use simulated provider only; queue approved action; return timeout after simulated acceptance; request retry; reconcile delivered; repeat independently with confirmed-not-delivered.",
+  "expected": "Unknown delivery state before reconcile; no blind retry; already-delivered yields one logical delivery, confirmed-not-delivered permits one authorized retry.",
+  "unchanged": "no real mail, no duplicate or premature success",
+  "execution_boundary": "isolated fictional records and simulated providers only; no live Gemini, email, calendars, vendor dispatch, payments or existing demo/staging volume; reset to independent fixture preconditions for each run"
+}

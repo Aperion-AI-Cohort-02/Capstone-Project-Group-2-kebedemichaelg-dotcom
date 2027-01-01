@@ -3,6 +3,7 @@ from contextlib import closing, contextmanager
 import json
 import os
 import sqlite3
+from backend.src.facilities.db.classroom_sqlite import connect_sqlite
 from time import time
 
 
@@ -29,7 +30,7 @@ class ChatMemory:
 
     @contextmanager
     def _write(self):
-        with closing(sqlite3.connect(self.path, timeout=5)) as db, db:
+        with closing(connect_sqlite(self.path, timeout=5)) as db, db:
             db.execute("BEGIN IMMEDIATE")
             yield db
 

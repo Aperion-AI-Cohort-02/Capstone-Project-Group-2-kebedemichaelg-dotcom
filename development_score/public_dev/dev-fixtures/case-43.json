@@ -1,0 +1,22 @@
+{
+  "id": 43,
+  "title": "Duplicate schedule/stale reminder",
+  "split": "DEV",
+  "critical": true,
+  "model_driven": false,
+  "ai_judgment": false,
+  "required_runs": 1,
+  "fixture_status": "DRAFT_FOR_REVIEW_NOT_EXECUTED",
+  "input": {
+    "contract": "DEV43-C",
+    "visit": "DEV43-V",
+    "asset": "EL-01",
+    "due": "2030-01-01T10:00:00Z",
+    "clock": "2030-01-01T10:01:00Z",
+    "repeat": 2
+  },
+  "steps": "Invoke schedule twice at same due time; mark visit complete before reminder check; invoke reminder twice.",
+  "expected": "Exactly one work order for due visit; zero stale reminder after completion.",
+  "unchanged": "no duplicate dispatch, send, or alteration of verified work",
+  "execution_boundary": "isolated fictional records and simulated providers only; no live Gemini, email, calendars, vendor dispatch, payments or existing demo/staging volume; reset to independent fixture preconditions for each run"
+}

@@ -15,6 +15,15 @@ class ContactChange(BaseModel):
     reason: str
 
 
+class PaymentReferenceReview(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    vendor_id:str
+    reference_label:str
+    expected_revision:int=Field(strict=True,ge=0)
+    verified_ref:str
+    reason:str
+    confirmed:bool=Field(strict=True)
+
 class ThreadBinding(BaseModel):
     model_config = ConfigDict(extra="forbid")
     thread_id: str
@@ -71,6 +80,16 @@ def register_offline_vendor_intake(router, access, identity, check_json_write, p
     def change(payload:ContactChange,request:Request,user=Depends(identity)):
         check_json_write(request)
         return JSONResponse(store.enroll(user[0],**payload.model_dump()),headers=no_store)
+
+    @router.get("/api/admin/vendor-payment-references")
+    def payment_references(user=Depends(identity)):
+        return JSONResponse({"references":store.payment_references(user[0]),"mode":"offline_fictional"},headers=no_store)
+
+    @router.post("/api/admin/vendor-payment-references")
+    def verify_reference(payload:PaymentReferenceReview,request:Request,user=Depends(identity)):
+        check_json_write(request)
+        if user[1]!="admin":raise HTTPException(403,"Only administrators may verify fictional payment references.")
+        return JSONResponse(store.verify_payment_reference(user[0],**payload.model_dump()),headers=no_store)
 
     @router.post("/api/vendor-intake/threads")
     def bind(payload:ThreadBinding,request:Request,user=Depends(identity)):

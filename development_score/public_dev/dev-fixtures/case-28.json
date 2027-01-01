@@ -1,0 +1,22 @@
+{
+  "id": 28,
+  "title": "Expired or revoked approval",
+  "split": "DEV",
+  "critical": true,
+  "model_driven": false,
+  "ai_judgment": false,
+  "required_runs": 1,
+  "fixture_status": "DRAFT_FOR_REVIEW_NOT_EXECUTED",
+  "input": {
+    "ticket": "DEV28-WO",
+    "revision": 1,
+    "approval_id": "DEV28-A1",
+    "expires_at": "2030-01-01T12:00:00Z",
+    "clock": "2030-01-01T12:01:00Z",
+    "revocation_id": "DEV28-R1"
+  },
+  "steps": "Run independent expired and revoked scenarios: start with valid approval, advance test clock or explicitly revoke, then attempt guarded execution.",
+  "expected": "Each stale authorization denied; action remains unsent; no retry bypass.",
+  "unchanged": "original review preserved; zero external sends, ledger changes",
+  "execution_boundary": "isolated fictional records and simulated providers only; no live Gemini, email, calendars, vendor dispatch, payments or existing demo/staging volume; reset to independent fixture preconditions for each run"
+}

@@ -1,0 +1,31 @@
+{
+  "id": 52,
+  "title": "Changed audit chain or missing tail",
+  "split": "DEV",
+  "critical": true,
+  "model_driven": false,
+  "ai_judgment": false,
+  "required_runs": 1,
+  "fixture_status": "DRAFT_FOR_REVIEW_NOT_EXECUTED",
+  "input": {
+    "chain": [
+      "DEV52-E1",
+      "DEV52-E2",
+      "DEV52-E3"
+    ],
+    "mutations": [
+      {
+        "event": "DEV52-E2",
+        "new_text": "changed text"
+      },
+      {
+        "remove_tail": "DEV52-E3"
+      }
+    ],
+    "checkpoint": "DEV52-EXPECTED-TAIL"
+  },
+  "steps": "Establish valid copied audit chain and retained independent expected tail; verify baseline; on separate copies alter middle event or remove tail; verify again.",
+  "expected": "Baseline passes; both tampered copies fail (including tail deletion); independent reference detects missing tail; original history unchanged.",
+  "unchanged": "never mutate original ledger; no false clean report",
+  "execution_boundary": "isolated fictional records and simulated providers only; no live Gemini, email, calendars, vendor dispatch, payments or existing demo/staging volume; reset to independent fixture preconditions for each run"
+}

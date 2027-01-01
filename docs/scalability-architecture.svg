@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="750" viewBox="0 0 1100 750" role="img" aria-label="Current and proposed scalable facilities architecture">
+<defs><marker id="arr" markerWidth="9" markerHeight="9" refX="8" refY="3" orient="auto"><path d="M0,0 L9,3 L0,6 Z" fill="#416b88"/></marker></defs>
+<rect width="1100" height="750" fill="#eff7ff"/><rect width="1100" height="80" fill="#142e49"/>
+<g font-family="Segoe UI,Arial,sans-serif" fill="#142e49"><text x="35" y="39" fill="white" font-size="27" font-weight="700">Facilities Assistant | architecture and growth plan</text><text x="35" y="64" fill="#dbeeff" font-size="15">Code decides • AI advises • manager approves | fictional demo only</text>
+<rect x="25" y="100" width="510" height="610" rx="17" fill="#fff" stroke="#b7d6ed"/><rect x="565" y="100" width="510" height="610" rx="17" fill="#fff" stroke="#b7d6ed"/>
+<text x="45" y="135" font-size="22" font-weight="700">Working local foundation</text><text x="585" y="135" font-size="22" font-weight="700">Proposed scalable architecture</text>
+<g fill="#d9edfb" stroke="#9bc9e7">
+<rect x="50" y="155" width="460" height="62" rx="10"/><rect x="50" y="245" width="460" height="68" rx="10"/><rect x="50" y="342" width="460" height="73" rx="10"/><rect x="50" y="450" width="460" height="72" rx="10"/><rect x="50" y="560" width="460" height="75" rx="10"/>
+<rect x="590" y="155" width="460" height="62" rx="10"/><rect x="590" y="245" width="460" height="68" rx="10"/><rect x="590" y="342" width="460" height="73" rx="10"/><rect x="590" y="450" width="460" height="72" rx="10"/><rect x="590" y="560" width="460" height="75" rx="10"/></g>
+<g stroke="#416b88" stroke-width="2.4" marker-end="url(#arr)"><path d="M280 217v25"/><path d="M280 313v26"/><path d="M280 415v32"/><path d="M280 522v35"/><path d="M820 217v25"/><path d="M820 313v26"/><path d="M820 415v32"/><path d="M820 522v35"/></g>
+<g font-size="17" text-anchor="middle"><text x="280" y="180" font-weight="700">Employee / manager / access admin</text><text x="280" y="201">Streamlit interface, local sign-in</text>
+<text x="280" y="272" font-weight="700">Private FastAPI + authorization</text><text x="280" y="293">Single API worker, in-memory sessions</text>
+<text x="280" y="367" font-weight="700">Python rules + LangGraph workflow</text><text x="280" y="389">Deterministic contract lookup; optional AI adviser</text><text x="280" y="405" font-size="13">No AI authority for spending or approval</text>
+<text x="280" y="476" font-weight="700">SQLite classroom database</text><text x="280" y="497">Users, tickets, contracts, approvals, invoices</text><text x="280" y="514" font-size="13">Durable checkpoint and recovery journal</text>
+<text x="280" y="587" font-weight="700">Simulated vendor outbox and audit</text><text x="280" y="610">No real vendor send or payment</text>
+<text x="820" y="180" font-weight="700">Enterprise identity + organization scopes</text><text x="820" y="201">SSO, MFA, joiner/mover/leaver</text>
+<text x="820" y="272" font-weight="700">API replicas behind trusted gateway</text><text x="820" y="293">Durable sessions, rate limits, tenant filters</text>
+<text x="820" y="367" font-weight="700">Reviewable workflow + worker queue</text><text x="820" y="389">Background AI calls, retries, explicit approval</text><text x="820" y="405" font-size="13">Per-organization configuration, not hard-coded policy</text>
+<text x="820" y="476" font-weight="700">Repository layer → PostgreSQL</text><text x="820" y="497">Versioned migrations, org_id, shared checkpoints</text><text x="820" y="514" font-size="13">Constraints, backup and restoration</text>
+<text x="820" y="587" font-weight="700">Approved integration adapters + monitoring</text><text x="820" y="610">Durable receipts, deduplication, cost and latency</text></g>
+<text x="50" y="667" font-size="15" font-weight="700" fill="#087e82">Verified on local fictional data only.</text>
+<text x="590" y="667" font-size="15" font-weight="700" fill="#aa6b00">Target design; not yet implemented or deployed.</text>
+<text x="35" y="735" font-size="12">Review copy, December 31 2026. No production services. Workstreams: database abstraction, durable sessions, organization scope, configuration, independent performance evaluation.</text></g></svg>

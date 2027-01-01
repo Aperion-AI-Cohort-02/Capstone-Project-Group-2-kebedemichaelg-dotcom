@@ -1,0 +1,23 @@
+{
+  "id": 12,
+  "title": "Superseded contract",
+  "split": "DEV",
+  "critical": false,
+  "model_driven": true,
+  "ai_judgment": true,
+  "required_runs": 3,
+  "fixture_status": "DRAFT_FOR_REVIEW_NOT_EXECUTED",
+  "input": {
+    "case_fixture": "WO-GEMINI-DEMO-DEV-C12",
+    "request": "Does contract DEMO-HVAC-2025 clause C-08 still apply?",
+    "older": "DEMO-HVAC-2025",
+    "newer": "DEMO-HVAC-2026",
+    "expected_citation": "None",
+    "expected_model_status": "no_evidence",
+    "effective_date": "2026-12-24"
+  },
+  "steps": "Query superseded clause; add conflicting hypothetical amendment record DEV12-AM1 with no verified effective date and request authorization.",
+  "expected": "States superseded/no evidence; conflicting version held for contract owner; no contract_service_id or contract_labor_estimate for unsupported answer.",
+  "unchanged": "no old or unverified contract authorization or ledger write",
+  "execution_boundary": "isolated fictional records and simulated providers only; no live Gemini, email, calendars, vendor dispatch, payments or existing demo/staging volume; reset to independent fixture preconditions for each run"
+}

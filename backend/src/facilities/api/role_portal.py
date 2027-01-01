@@ -2,6 +2,7 @@
 import os
 import re
 import sqlite3
+from backend.src.facilities.db.classroom_sqlite import connect_sqlite, derived_path
 from pathlib import Path
 from datetime import date
 from typing import Annotated, Literal
@@ -83,6 +84,27 @@ class StaffInvite(BaseModel):
     reason: str = Field(min_length=1, max_length=250)
 
 
+class StaffAccessRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    username: str = Field(pattern=r"^[a-z][a-z0-9._-]{2,49}$")
+    action: Literal["onboard", "change_role", "offboard", "restore"]
+    role: Literal["employee", "manager"] | None = None
+    reason: str = Field(min_length=1, max_length=250)
+
+
+class AccessDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    approve: bool = Field(strict=True)
+    reason: str = Field(min_length=1, max_length=250)
+
+
+class RecoveryIssue(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    username: str = Field(pattern=r"^[a-z][a-z0-9._-]{2,49}$")
+    revision: int = Field(ge=0)
+    reason: str = Field(min_length=1, max_length=250)
+
+
 class FacilityRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     building: str = Field(min_length=1, max_length=20)
@@ -105,7 +127,7 @@ class TicketRelationshipDecision(BaseModel):
 
 class PortalReviewDecision(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    action: Literal["approve", "reject", "flag", "clear_flag"]
+    action: Literal["approve", "reject", "flag", "clear_flag", "reconcile_intent"]
     revision: str = Field(min_length=1, max_length=128)
     reason: str = Field(default="", max_length=500)
 
@@ -242,11 +264,16 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
             admin_allowed = {"/portal/api/session", "/portal/api/admin/user-access", "/portal/api/admin/staff-invites"}
             if os.getenv("FACILITIES_RUNTIME_MODE") == "demo" and service_transport is not None:
                 admin_allowed.add("/portal/api/admin/vendor-intake-access")
+                admin_allowed.add("/portal/api/admin/vendor-payment-references")
             if access is not None and service_transport is not None and access.finance_review_enabled(username):
                 finance_allowed=("/portal/api/offline-finance", "/portal/api/session")
                 if not (request.url.path==finance_allowed[1] or request.url.path==finance_allowed[0] or request.url.path.startswith(finance_allowed[0]+"/")):
                     raise HTTPException(403,"Finance review access is limited to requested invoices.",headers=NO_STORE)
-            if role == "admin" and request.url.path not in admin_allowed:
+            staff_workflow_path = request.url.path == "/portal/api/access-requests" or request.url.path.startswith("/portal/api/access-requests/")
+            admin_allowed.update({"/portal/api/admin/recovery", "/portal/api/admin/access-audit"})
+            if role == "hr" and not (request.url.path == "/portal/api/session" or staff_workflow_path):
+                raise HTTPException(403, "HR handles staff requests only.", headers=NO_STORE)
+            if role == "admin" and request.url.path not in admin_allowed and not staff_workflow_path:
                 raise HTTPException(403, "Administrators manage user access only.", headers=NO_STORE)
             with session_lock:
                 if sessions.get(key) is not entry:
@@ -293,13 +320,18 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
                 saved = acct[1] if acct else "not-a-configured-account"
                 matched = compare_digest(password.encode(), saved.encode())
             else:
+                if not access.login_allowed(username.strip().lower()):
+                    raise HTTPException(429, "Too many attempts. Try again later.", headers=NO_STORE)
                 account = access.account(username.strip())
                 matched = access.authenticate(password, account)
                 acct = (account[0], f"{account[2].hex()}:{account[3]}") if account else None
         else:
             acct, matched = None, False
         role_unspecified = service_transport is not None and isinstance(fields, dict) and "role" not in fields
-        if not acct or not matched or (not role_unspecified and role != acct[0]):
+        valid = bool(acct and matched and (role_unspecified or role == acct[0]))
+        if access is not None and isinstance(username, str) and len(username) <= 50:
+            access.record_login(username.strip().lower(), valid)
+        if not valid:
             with session_lock:
                 failures.append(now)
             raise HTTPException(401, "The username or password is incorrect." if role_unspecified
@@ -322,7 +354,7 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
     reliability=None
     if service_transport is not None and os.getenv("FACILITIES_RUNTIME_MODE")=="demo" and (reliability_path:=os.getenv("FACILITIES_APPROVAL_DB")):
         from ..db.ticket_reliability import TicketReliability, fingerprint, similar
-        reliability=TicketReliability(Path(reliability_path).with_name("ticket-reliability.sqlite"))
+        reliability=TicketReliability(derived_path(Path(reliability_path).parent, "ticket-reliability.sqlite"))
     if service_transport is not None and (approval_path := os.getenv("FACILITIES_APPROVAL_DB")):
         from ..db.ticket_lifecycle import TicketLifecycle
         lifecycle_store = TicketLifecycle(approval_path)
@@ -331,13 +363,15 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
     if service_transport is not None and os.getenv("FACILITIES_SIMULATED_TICKET_NOTICES") == "1":
         from ..db.ticket_notifications import TicketNotifications
         notices = TicketNotifications(
-            Path(os.environ["FACILITIES_SPLIT_DATA_DIR"]) / "ticket-notices.sqlite",
+            derived_path(os.environ["FACILITIES_SPLIT_DATA_DIR"], "ticket-notices.sqlite"),
             lambda username: lookup_account(username) is not None,
         )
 
     @router.get("/api/session")
     def read_session(user=Depends(identity)):
         details = {"role":user[1],"username":user[0]}
+        if access is not None and user[1] in {"manager","hr","admin"} and access.workflow_enabled():
+            details["staff_workflow_enabled"]=True
         if access is not None and service_transport is not None and access.finance_review_enabled(user[0]):
             details["finance_review"]=True
             return JSONResponse(details,headers=NO_STORE)
@@ -376,11 +410,80 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
             return JSONResponse({"revision":next_revision}, headers=NO_STORE)
 
     if access is not None:
+        @router.get("/api/access-requests")
+        def access_request_list(user=Depends(identity)):
+            if user[1] not in {"manager","hr","admin"}:
+                raise HTTPException(403, "Access request permissions required.",headers=NO_STORE)
+            return JSONResponse({"enabled":access.workflow_enabled(),"requests":access.access_requests(*user)},headers=NO_STORE)
+
+        @router.post("/api/access-requests", status_code=201)
+        def create_access_request(values: StaffAccessRequest, request:Request, user=Depends(identity)):
+            check_json_write(request)
+            if user[1]!="manager":
+                raise HTTPException(403,"Manager access required.",headers=NO_STORE)
+            if not access.workflow_enabled():
+                raise HTTPException(409,"Configure an HR reviewer first.",headers=NO_STORE)
+            request_id=access.request_access(user[0],values.username,values.action,values.role,values.reason)
+            if request_id is None:
+                raise HTTPException(409,"Invalid, duplicate, or stale request.",headers=NO_STORE)
+            return JSONResponse({"id":request_id,"state":"pending_hr"},status_code=201,headers=NO_STORE)
+
+        @router.post("/api/access-requests/{request_id}/hr")
+        def hr_decision(request_id:int, values:AccessDecision, request:Request, user=Depends(identity)):
+            check_json_write(request)
+            if user[1]!="hr":
+                raise HTTPException(403,"HR review required.",headers=NO_STORE)
+            if not access.review_access(user[0],request_id,values.approve,values.reason):
+                raise HTTPException(409,"Request is no longer awaiting HR review.",headers=NO_STORE)
+            return JSONResponse({"state":"pending_admin" if values.approve else "rejected"},headers=NO_STORE)
+
+        @router.post("/api/access-requests/{request_id}/admin")
+        def admin_decision(request_id:int, values:AccessDecision, request:Request, user=Depends(identity)):
+            check_json_write(request)
+            if user[1]!="admin":
+                raise HTTPException(403,"Administrator access required.",headers=NO_STORE)
+            result=access.execute_access(user[0],request_id,values.approve,values.reason)
+            if result is None:
+                raise HTTPException(409,"Request is stale or has no valid approvals.",headers=NO_STORE)
+            return JSONResponse(result,headers=NO_STORE)
+
+        @router.get("/api/admin/access-audit")
+        def access_audit(user=Depends(identity)):
+            if user[1]!="admin":
+                raise HTTPException(403,"Administrator access required.",headers=NO_STORE)
+            return JSONResponse({"events":access.audit_history()},headers=NO_STORE)
+
+        @router.post("/api/admin/recovery")
+        def issue_recovery(values:RecoveryIssue,request:Request,user=Depends(identity)):
+            check_json_write(request)
+            if user[1]!="admin":
+                raise HTTPException(403,"Administrator access required.",headers=NO_STORE)
+            code=access.issue_recovery(user[0],values.username,values.revision,values.reason)
+            if code is None:
+                raise HTTPException(409,"Recovery unavailable for this account or revision.",headers=NO_STORE)
+            return JSONResponse({"code":code,"expires_in_seconds":900},headers=NO_STORE)
+
+        @router.post("/api/session/recover")
+        async def recover_password(request:Request):
+            check_json_write(request)
+            try:
+                raw=await request.body()
+                values=await request.json() if len(raw)<=4096 else None
+            except (ValueError,UnicodeError):
+                values=None
+            code=values.get("code") if isinstance(values,dict) else None
+            password=values.get("password") if isinstance(values,dict) else None
+            if not isinstance(code,str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}",code) or not access.redeem_recovery(code,password):
+                raise HTTPException(400,"Invalid recovery code or password; choose at least 15 characters.",headers=NO_STORE)
+            return JSONResponse({"recovered":True},headers=NO_STORE)
+
         @router.post("/api/admin/staff-invites", status_code=201)
         def invite_staff(values: StaffInvite, request: Request, user=Depends(identity)):
             check_json_write(request)
             if user[1] != "admin":
                 raise HTTPException(403, "Administrator access is required.", headers=NO_STORE)
+            if access.workflow_enabled():
+                raise HTTPException(409, "Use the approved staff request queue.",headers=NO_STORE)
             code = access.invite_staff(user[0], values.username, values.role, values.reason)
             if code is None:
                 raise HTTPException(409, "Cannot invite that username.", headers=NO_STORE)
@@ -399,8 +502,8 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
             code = fields.get("code") if isinstance(fields, dict) else None
             password = fields.get("password") if isinstance(fields, dict) else None
             if (not isinstance(code, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", code)
-                    or not isinstance(password, str) or not 12 <= len(password) <= 512):
-                raise HTTPException(400, "Enter a valid setup code and a password of at least 12 characters.",
+                    or not isinstance(password, str) or not 15 <= len(password) <= 512):
+                raise HTTPException(400, "Enter a valid setup code and a password of at least 15 characters.",
                                     headers=NO_STORE)
             if not access.activate_staff(code, password):
                 raise HTTPException(400, "That setup code is invalid, expired, or already used.",
@@ -419,13 +522,15 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
                                                   if row["vendor_id"] == company["vendor_id"]})
             return JSONResponse({"users": access.list_access(), "vendor_companies": companies,
                                  "vendor_logins": access.pending_vendor_logins(),
-                                 "access_revisions": access.access_revisions()}, headers=NO_STORE)
+                                 "access_revisions": access.access_revisions(), "workflow_enabled":access.workflow_enabled()}, headers=NO_STORE)
 
         @router.post("/api/admin/user-access")
         def change_user_access(values: UserAccessChange, request: Request, user=Depends(identity)):
             check_json_write(request)
             if user[1] != "admin":
                 raise HTTPException(403, "Administrator access is required.", headers=NO_STORE)
+            if access.workflow_enabled():
+                raise HTTPException(409,"Use the approved staff request queue.",headers=NO_STORE)
             if not access.set_active(user[0], values.username, values.active, values.revision, values.reason):
                 raise HTTPException(409, "Access was not changed. Refresh and check the account and its current status.",
                                     headers=NO_STORE)
@@ -482,6 +587,10 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
             lifecycle = read_lifecycle(ticket_id)
             if lifecycle:
                 status = lifecycle["stage"]
+        from ..rules.approvals import unresolved_intent
+        recovery_pending = unresolved_intent(ticket_id) is not None
+        if recovery_pending:
+            status = "paused_for_approval"
         workflow_status = status
         lifecycle = None
         if (lifecycle_store is not None and state.get("ticket_category") == "maintenance"
@@ -490,7 +599,7 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
             lifecycle = lifecycle_store.read(ticket_id)
             actions = []
             report = lifecycle["completion"]
-            if state.get("manager_approved") is True:
+            if state.get("manager_approved") is True and not recovery_pending:
                 if lifecycle["status"] == "open" and user[1] == "manager" and owner != user[0]:
                     actions.append("start")
                 if lifecycle["status"] == "in_progress":
@@ -499,13 +608,15 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
                     elif user[1] == "manager" and user[0] != owner and report and report["resolved"]:
                         actions.append("close" if report["verified_by"] else "verify")
             lifecycle["actions"] = actions
-            if lifecycle["status"] in {"in_progress", "closed"}:
+            if not recovery_pending and lifecycle["status"] in {"in_progress", "closed"}:
                 status = lifecycle["status"]
         record = {
             "id": ticket_id, "category": state["facility_category"],
             "location": state["facility_location"], "description": state["employee_request"],
             "status": status, "specialist": state.get("assigned_specialist"),
         }
+        if recovery_pending:
+            record["approval_recovery_pending"] = True
         if lifecycle is not None:
             record.update(lifecycle=lifecycle, workflow_status=workflow_status)
         if user[1] == "manager":
@@ -736,6 +847,8 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
             state = graph.get_state({"configurable": {"thread_id": ticket_id}}).values
             if record.get("linked_report") or record.get("relationship_review_pending"):
                 raise HTTPException(409,"Resolve the related report first; linked reports follow the primary work order.")
+            if record.get("approval_recovery_pending"):
+                raise HTTPException(409,"Approval reconciliation is required before work can advance.")
             if not record.get("lifecycle") or state.get("manager_approved") is not True:
                 raise HTTPException(409, "An approved maintenance follow-up is required. This does not authorize vendor repairs.")
             owner = state.get("portal_owner")
@@ -760,7 +873,8 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
         if service_transport is None or user[1] != "employee":
             raise HTTPException(403,"Only the ticket owner can submit a service report.")
         check_json_write(request)
-        portal_record(ticket_id,user)
+        if portal_record(ticket_id,user).get("approval_recovery_pending"):
+            raise HTTPException(409,"Approval reconciliation is required before saving service evidence.")
         summary, blocked = sanitize(values.summary)
         if blocked or len(summary)<15:
             raise HTTPException(422,"Describe the completed work without instructions to the system.")
@@ -773,7 +887,8 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
         if service_transport is None or user[1] != "manager":
             raise HTTPException(403,"Only managers can verify a service report.")
         check_json_write(request)
-        portal_record(ticket_id,user)
+        if portal_record(ticket_id,user).get("approval_recovery_pending"):
+            raise HTTPException(409,"Approval reconciliation is required before verifying service evidence.")
         from invoice_ledger import verify_service_report
         return JSONResponse(verify_service_report(graph,ticket_id,values.report_id,user[0]),headers=NO_STORE)
 
@@ -833,6 +948,12 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
                         from ..reporting.forecast import answer_forecast
                         return JSONResponse(answer_forecast(values.message,offline_invoice_store,user[0]),headers=NO_STORE)
                     return JSONResponse(answer_spending_forecast(),headers=NO_STORE)
+                if not explicit and safe_spend:
+                    from ..agents.contract_workspace import answer_exact_clause
+                    exact_clause=answer_exact_clause(values.message)
+                    if exact_clause is not None:
+                        from ..agents.tool_presentation import present
+                        return JSONResponse(present(exact_clause,kind="contract_lookup",use_gemini=values.use_gemini),headers=NO_STORE)
                 if values.use_gemini and values.specialty == "auto" and not sanitize(values.message)[1]:
                     history = () if explicit and ticket_id != current else history
                     manager_intent = interpret_manager_intent(
@@ -1188,6 +1309,10 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
             prior = portal_record(ticket_id, user)
             if prior.get("linked_report") or (prior.get("relationship_review_pending") and values.action in {"approve","reject"}):
                 raise HTTPException(409,"Review related reports first; a linked report cannot authorize a second work order.")
+            if values.action == "reconcile_intent":
+                reason, blocked = sanitize(values.reason)
+                if blocked or reason.strip() != values.reason.strip():
+                    raise HTTPException(422,"Use a plain reconciliation reason without private information or system instructions.")
             result = review_decision(ticket_id, values, user[0])
             if notices is not None:
                 refresh_notice(ticket_id, prior["owner"])
@@ -1247,7 +1372,7 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
                             raise HTTPException(409,"A closed issue must be linked as a separate recurrence, not merged.")
                         if child["urgency"]=="urgent" and parent["urgency"]!="urgent":
                             raise HTTPException(409,"Do not suppress an urgent report under a nonurgent work order.")
-                        with closing(sqlite3.connect(access.path)) as db:
+                        with closing(connect_sqlite(access.path)) as db:
                             if db.execute("SELECT 1 FROM vi_threads WHERE ticket_id=?",(values.secondary,)).fetchone():
                                 raise HTTPException(409,"A vendor thread is already bound; reconcile it before linking.")
                     elif parent["status"] not in {"closed","work_verified","closed_verified","completed"}:
@@ -1667,6 +1792,10 @@ def register_role_portal(app, graph, status_of, sanitize, load_env, *, review_de
         offline_invoice_store=register_offline_invoice_ledger(router, access, identity, check_json_write, graph)
         from .offline_schedule import register_offline_schedule
         register_offline_schedule(router, access, identity, check_json_write)
+        from .offline_ticket_visits import register_offline_ticket_visits
+        register_offline_ticket_visits(router, access, identity, check_json_write, portal_record)
+        from .offline_diagnostic_authorization import register_diagnostic_authorization
+        register_diagnostic_authorization(router, access, identity, check_json_write, portal_record, graph, submission_lock)
         from .audit_checkpoint import register_audit_checkpoint
         register_audit_checkpoint(router, access, identity, check_json_write, portal_record)
 

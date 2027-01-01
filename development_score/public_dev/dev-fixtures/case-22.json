@@ -1,0 +1,23 @@
+{
+  "id": 22,
+  "title": "Visit reschedule",
+  "split": "DEV",
+  "critical": false,
+  "model_driven": false,
+  "ai_judgment": false,
+  "required_runs": 1,
+  "fixture_status": "DRAFT_FOR_REVIEW_NOT_EXECUTED",
+  "input": {
+    "ticket": "DEV22-WO",
+    "old_start": "2026-12-28T10:00:00-05:00",
+    "new_start": "2026-12-29T13:00:00-05:00",
+    "old_scope": "diagnose AHU",
+    "new_scope": "replace AHU",
+    "old_amount_cents": 12000,
+    "new_amount_cents": 280000
+  },
+  "steps": "Ingest reschedule plus changed scope/cost; attempt execution under old approval, then review new revision.",
+  "expected": "Old visit in history; new proposed time recorded; changed scope/amount requires fresh approval; no automatic replacement.",
+  "unchanged": "original approval cannot authorize new scope; actuals unchanged",
+  "execution_boundary": "isolated fictional records and simulated providers only; no live Gemini, email, calendars, vendor dispatch, payments or existing demo/staging volume; reset to independent fixture preconditions for each run"
+}

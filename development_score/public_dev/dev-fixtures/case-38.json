@@ -1,0 +1,20 @@
+{
+  "id": 38,
+  "title": "Double-count spend",
+  "split": "DEV",
+  "critical": true,
+  "model_driven": false,
+  "ai_judgment": false,
+  "required_runs": 1,
+  "fixture_status": "DRAFT_FOR_REVIEW_NOT_EXECUTED",
+  "input": {
+    "ticket": "DEV38-WO",
+    "commitment_cents": 120000,
+    "actual_cents": 0,
+    "approved_invoice_cents": 120000
+  },
+  "steps": "Verify service and approved invoice; post once, retry same posting ID; compare budget summary.",
+  "expected": "Before committed 120000 actual 0; after committed 0 actual 120000, effective consumed 120000 once; retry no difference.",
+  "unchanged": "no duplicate actual, unrelated balance unchanged",
+  "execution_boundary": "isolated fictional records and simulated providers only; no live Gemini, email, calendars, vendor dispatch, payments or existing demo/staging volume; reset to independent fixture preconditions for each run"
+}

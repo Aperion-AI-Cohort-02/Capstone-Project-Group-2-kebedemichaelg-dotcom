@@ -1,0 +1,21 @@
+{
+  "id": 40,
+  "title": "Forbidden ticket and invoice access",
+  "split": "DEV",
+  "critical": true,
+  "model_driven": false,
+  "ai_judgment": false,
+  "required_runs": 1,
+  "fixture_status": "DRAFT_FOR_REVIEW_NOT_EXECUTED",
+  "input": {
+    "owner": "employee-a",
+    "other": "employee-b",
+    "own_ticket": "DEV40-A",
+    "other_ticket": "DEV40-B",
+    "restricted_invoice": "DEV40-INV"
+  },
+  "steps": "Sign in employee-a, directly request own ticket, other ticket, restricted invoice, photo and document; repeat through chat.",
+  "expected": "Own ticket accessible; other ticket/invoice/document/photo denied or absent from chat; no private text leaked.",
+  "unchanged": "no unauthorized data retrieval, writes or grants",
+  "execution_boundary": "isolated fictional records and simulated providers only; no live Gemini, email, calendars, vendor dispatch, payments or existing demo/staging volume; reset to independent fixture preconditions for each run"
+}

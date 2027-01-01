@@ -6,6 +6,7 @@ from datetime import datetime,timezone
 from difflib import SequenceMatcher
 from hashlib import sha256
 import json,re,sqlite3
+from backend.src.facilities.db.classroom_sqlite import connect_sqlite
 from fastapi import HTTPException
 
 def fingerprint(value):
@@ -19,7 +20,16 @@ def similar(left,right):
     a,b=words(left),words(right)
     if len(set(a))<2 or len(set(b))<2:return False
     same=set(a)&set(b)
-    return a==b or (len(same)>=3 and len(same)/len(set(a)|set(b))>=.70 and SequenceMatcher(None," ".join(a)," ".join(b)).ratio()>=.78)
+    # Called only after exact building, asset and category match. A review
+    # candidate is not an automatic merge: short leak/drip paraphrases and
+    # an expanded version of a short report should be considered by a manager.
+    water_symptom = re.compile(r"\b(?:leak(?:s|ing)?|drip(?:s|ping)?|water\s+(?:seep(?:s|ing)?|damage))\b", re.I)
+    hazard = re.compile(r"\b(?:gas|fuel|smoke|fire|sparking)\b", re.I)
+    related_water = (water_symptom.search(left) and water_symptom.search(right)
+                     and not hazard.search(left) and not hazard.search(right))
+    contained = len(same)>=2 and min(len(set(a)),len(set(b)))==len(same)
+    return bool(a==b or contained or related_water or
+                (len(same)>=3 and len(same)/len(set(a)|set(b))>=.70 and SequenceMatcher(None," ".join(a)," ".join(b)).ratio()>=.78))
 
 class TicketReliability:
     def __init__(self,path):
@@ -41,7 +51,7 @@ class TicketReliability:
 
     @contextmanager
     def tx(self):
-        with closing(sqlite3.connect(self.path,timeout=10)) as db:
+        with closing(connect_sqlite(self.path,timeout=10)) as db:
             db.row_factory=sqlite3.Row
             db.execute("BEGIN IMMEDIATE")
             with db:yield db

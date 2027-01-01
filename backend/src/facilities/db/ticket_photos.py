@@ -7,6 +7,7 @@ from hashlib import sha256
 from io import BytesIO
 import os
 import sqlite3
+from backend.src.facilities.db.classroom_sqlite import connect_sqlite
 
 from PIL import Image, ImageOps
 
@@ -35,7 +36,7 @@ def normalize(value):
 
 
 def connect():
-    conn = sqlite3.connect(os.environ["FACILITIES_TICKET_PHOTOS_DB"], timeout=5)
+    conn = connect_sqlite(os.environ["FACILITIES_TICKET_PHOTOS_DB"], timeout=5)
     conn.execute("""CREATE TABLE IF NOT EXISTS ticket_photos (
         ticket_id TEXT PRIMARY KEY, attached_at TEXT NOT NULL, sha256 TEXT NOT NULL,
         photo BLOB NOT NULL)""")

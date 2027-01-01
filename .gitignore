@@ -16,3 +16,11 @@ desktop.ini
 *.sqlite-shm
 *.sqlite-wal
 *.db
+
+# Local secrets and generated review artifacts
+.env.*
+!.env.example
+*.env
+*.jsonl
+*.log
+review_evidence/debela-evaluation-20*.json

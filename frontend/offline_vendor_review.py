@@ -44,6 +44,24 @@ def admin_contacts(api, companies):
             if confirm and email.strip() and ref.strip() and len(reason.strip())>=3:
                 _submit(lambda:api.offline_vendor_contact_change(dict(vendor_id=vendor,email=email.strip(),active=True,revision=0,verified_ref=ref.strip(),reason=reason.strip())),"Fictional verified contact recorded.")
             else:st.warning("Enter the address, independent verification, reason and confirmation.")
+    if hasattr(api,"offline_payment_references"):
+        with st.expander("Independently verified fictional payment references"):
+            st.caption("Synthetic labels only; never enter bank account or payment credentials. This does not authorize a payment.")
+            refs={x["vendor_id"]:x for x in api.offline_payment_references()}
+            st.table([{"Vendor":x["vendor_id"],"Fictional reference":x["reference_label"],"Version":x["revision"]} for x in refs.values()])
+            eligible=sorted({x["vendor_id"] for x in rows if x["active"]})
+            if eligible:
+                selected=st.selectbox("Vendor with independently verified contact",eligible,key="payment-ref-vendor")
+                with st.form("payment-ref-review"):
+                    label=st.text_input("Synthetic label",placeholder="SYNTHETIC-EXISTING-REFERENCE")
+                    verification=st.text_input("Independent fictional verification",placeholder="OFFLINE-VERIFY-REVIEW")
+                    reason=st.text_input("Reason for reference review")
+                    checked=st.checkbox("I verified this separately from vendor email. No real payment information.")
+                    submitted=st.form_submit_button("Record reviewed fictional reference")
+                if submitted:
+                    if checked and label and verification and len(reason.strip())>=3:
+                        _submit(lambda:api.offline_payment_reference_review(dict(vendor_id=selected,reference_label=label,expected_revision=refs.get(selected,{}).get("revision",0),verified_ref=verification,reason=reason,confirmed=True)),"Fictional reference review recorded; no payment.")
+                    else:st.warning("Record the independent verification and confirm.")
     active=[r for r in rows if r["active"]]
     if active:
         active_by_email={r["email"]:r for r in active}

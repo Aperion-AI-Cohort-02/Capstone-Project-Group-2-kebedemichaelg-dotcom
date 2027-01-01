@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import json
 from pathlib import Path
 import sqlite3
+from backend.src.facilities.db.classroom_sqlite import connect_sqlite
 import sys
 
 from .user_access import UserAccess
@@ -33,7 +34,7 @@ def _current_names(path):
     """Read only username/role data. Do not initialize the database during a dry run."""
     if not path.exists():
         return [], []
-    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+    with closing(connect_sqlite(path.as_uri() + "?mode=ro", uri=True)) as db:
         tables = {row[0] for row in db.execute(
             "SELECT name FROM sqlite_master WHERE type='table' "
             "AND name IN ('user_access', 'vendor_login_access')"
@@ -66,7 +67,7 @@ def roster_plan(database):
 
 def _seed_profiles(database):
     """Add missing display metadata only; the access table remains authoritative."""
-    with closing(sqlite3.connect(database)) as db, db:
+    with closing(connect_sqlite(database)) as db, db:
         db.execute("PRAGMA foreign_keys = ON")
         db.execute("""CREATE TABLE IF NOT EXISTS demo_staff_profiles (
             username TEXT PRIMARY KEY REFERENCES user_access(username),

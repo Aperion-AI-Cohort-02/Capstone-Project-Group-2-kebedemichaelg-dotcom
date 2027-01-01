@@ -7,6 +7,7 @@ from io import BytesIO
 import os
 from pathlib import Path
 import sqlite3
+from backend.src.facilities.db.classroom_sqlite import connect_sqlite
 import tempfile
 
 from pypdf import PdfReader
@@ -81,7 +82,7 @@ def read_demo_pdf_page(name, source_root=_PROFILE_PATH):
     """Read one allowlisted actual PDF and synchronize its search/provenance entry."""
     doc_id, kind, digest, text = _extract(name, source_root)
     try:
-        with closing(sqlite3.connect(registry_path(), timeout=5)) as db, db:
+        with closing(connect_sqlite(registry_path(), timeout=5)) as db, db:
             db.execute(_SCHEMA)
             db.execute("""
                 INSERT INTO documents VALUES (?, ?, ?, ?, 1, ?, ?)
@@ -108,7 +109,7 @@ def list_registered_documents(kind=None):
     """Read catalog metadata only; extracted contents are not needed for listing."""
     if kind not in {None, "contract", "invoice", "quote"}:
         raise ValueError("Unknown document category.")
-    with closing(sqlite3.connect(registry_path(), timeout=5)) as db, db:
+    with closing(connect_sqlite(registry_path(), timeout=5)) as db, db:
         db.row_factory = sqlite3.Row
         db.execute(_SCHEMA)
         result = db.execute("""SELECT file_name, document_id, kind, source_sha256, page, indexed_at_utc

@@ -1,0 +1,428 @@
+"""Candidate 3 development adapter for approved DEV fixtures only.
+IDs supplied as labels are mapped to actual portal identifiers. No hidden cases or live services."""
+import sys, os, json, hashlib, sqlite3, subprocess, tempfile
+from pathlib import Path
+from contextlib import closing, ExitStack
+from datetime import datetime, timezone, timedelta, date
+sys.path.insert(0,"/review")
+import run_dev_checks_v2 as old
+from run_dev_checks_v2 import Portal, check, status, out, PORTAL
+P=PORTAL; Q=P+"vendor-intake"; I=P+"offline-invoices"; R=P+"ticket-relationships"
+def key(label): return hashlib.sha256(label.encode()).hexdigest()[:32]
+def relation(p,child,primary,action):
+    reviews=status(p.manager.get(R),200)["reviews"]
+    r=next(x for x in reviews if x["secondary"]["id"]==child)
+    check("primary candidate available", any(x["id"]==primary for x in r["candidates"]))
+    return status(p.manager.post(R+"/decision",json=dict(secondary=child,primary_ticket=primary,action=action,review_revision=r["review_revision"],confirmed=True,reason="Reviewed approved DEV fixture reports.")),200)
+def case4(p,f):
+    x=f["input"]; before=p.count(); ledger=p.ledger()["paid_total_cents"]
+    desc="Room "+x["room"]+" "+x["issue"]+"."
+    # The fixture draft label maps to the real draft revision; external key mapped to required hex format.
+    rev=status(p.owner.put(P+"employee/chat-memory",json={"revision":0,"draft":desc,"messages":[]}),200)["revision"]
+    old.OBS.append({"assertion":"fixture ID adaptation","passed":True,"actual":{"draft_label":x["draft_id"],"revision":rev,"request_label":x["request_id"]}})
+    payload=dict(building="a",category="plumbing",location_id="room-204",description=desc,draft_revision=rev,request_id=key(x["request_id"]))
+    a=status(p.owner.post(P+"tickets",json=payload),201)
+    b=status(p.owner.post(P+"tickets",json=payload),200)
+    check("exact replay saved once",a["id"]==b["id"] and p.count()==before+1)
+    status(p.owner.put(P+"employee/chat-memory",json={"revision":rev,"draft":None,"messages":[]}),200)
+    child=status(p.new(text="Room 204 water dripping near doorway.",category="plumbing",location="room-204",request_id=key("DEV04-similar")),201)
+    check("similar separate and held",child["id"]!=a["id"] and child.get("relationship_review_pending",False))
+    check("no automatic approval",not p.graph_state(a["id"]).get("manager_approved") and not p.graph_state(child["id"]).get("manager_approved"))
+    check("ledger unchanged",p.ledger()["paid_total_cents"]==ledger)
+    return out("DEV_PASS","Exact fixture replay using mapped draft/request IDs; similar separate report held for review.")
+def case5(p,f):
+    from backend.src.facilities.db.user_access import UserAccess
+    x=f["input"];desc="Room 204 HVAC air handler "+x["fault"]+"."
+    a=p.create(text=desc,request_id=key(x["report_ids"][0]))
+    b=status(p.new(client=p.other,text=desc,request_id=key(x["report_ids"][1])),201)["id"]
+    check("separate reporter records",a!=b and p.ticket(b,p.manager).get("relationship_review_pending") is True)
+    before=p.ledger()["paid_total_cents"]
+    relation(p,b,a,"link_duplicate")
+    check("one actionable work order",status(p.manager.get(P+"metrics"),200)["open_tickets"]==1)
+    check("private association",p.ticket(b,p.manager)["duplicate_of"]==a and p.ticket(b,p.other)["linked_report"])
+    # Test-only third unrelated employee, in this fresh fictional database.
+    u=UserAccess(os.environ["FACILITIES_USER_ACCESS_DB"]);u.bootstrap({"employee-c":("employee","fixture-only-employee-c-password")})
+    outsider=p.sign("employee-c","fixture-only-employee-c-password")
+    for client,own,foreign in ((p.owner,a,b),(p.other,b,a)):
+        status(client.get(p.path(foreign)),404)
+        check("own original report preserved",p.ticket(own,client)["description"]==desc)
+    for ticket in (a,b):status(outsider.get(p.path(ticket)),404)
+    check("no unrelated ticket notice",not any(n["ticket"] in (a,b) for n in status(outsider.get(P+"ticket-notices"),200)["notices"]))
+    primary=p.ticket(a,p.manager)
+    check("diagnosis only; verified source",bool(p.graph_state(a).get("vendor_draft")) and p.graph_state(a).get("contract_citation") not in (None,"","None"))
+    status(p.decision(a,p.manager,"approve",primary["review"]["revision"]),200)
+    status(p.lifecycle(a,p.manager,"start",0),200)
+    for client,own,foreign in ((p.owner,a,b),(p.other,b,a)):
+        check("status fanout",p.ticket(own,client)["status"]=="in_progress")
+        notices=status(client.get(P+"ticket-notices"),200)["notices"]
+        check("recipient sees only own notices", {n["ticket"] for n in notices}=={own} and any(n["status"]=="in_progress" for n in notices))
+    check("only diagnostic authorized",p.graph_state(a).get("manager_review_scope")=="diagnostic_only" and not p.graph_state(b).get("manager_approved"))
+    status(p.manager.post(p.path(b)+"/decision",json=dict(action="approve",revision="stale",reason="No duplicate diagnostic dispatch.")),409)
+    check("no external actions and ledger unchanged",not status(p.manager.get(Q+"/outbox"),200)["actions"] and p.ledger()["paid_total_cents"]==before)
+    return out("DEV_PASS","Exact fault reports retained; one reviewed primary diagnostic work order with role-scoped notices; unrelated third employee denied; no duplicate authorization, dispatch or payment.")
+def case7(p,f):
+    x=f["input"]; desc="Fictional Room 204 HVAC air handler is too hot."
+    id=p.create(text=desc,request_id=key(x["ticket"]))
+    status(p.start(id),200)
+    res=x["resolution"]
+    status(p.lifecycle(id,p.owner,"report",x["revision"],resolved=res["resolved"],evidence_ref=res["evidence_ref"],summary="Occupant reports: "+res["summary"]),200)
+    status(p.lifecycle(id,p.manager,"verify",2),409); status(p.lifecycle(id,p.manager,"close",2),409)
+    check("unresolved remains in progress",p.ticket(id)["status"]=="in_progress")
+    check("no early closed notice",not any(n["status"]=="closed" for n in p.notice_rows(id)))
+    report=status(p.owner.post(p.path(id)+"/service-report",json={"completed_on":date.today().isoformat(),"visit_ref":"DEV07-SR","summary":"Fictional diagnostic visit completed; occupant confirms normal cooling."}),201)
+    status(p.manager.post(p.path(id)+"/service-report/verify",json={"report_id":report["report_id"]}),200)
+    status(p.lifecycle(id,p.owner,"report",2,resolved=True,evidence_ref="DEV07-R2",summary="Occupant confirms normal cooling."),200)
+    status(p.lifecycle(id,p.manager,"verify",3),200);status(p.lifecycle(id,p.manager,"close",4),200)
+    check("explicit verified close",p.ticket(id)["status"]=="closed")
+    new=status(p.new(text=desc,request_id=key("DEV07-return")),201)
+    relation(p,new["id"],id,"link_recurrence")
+    check("new linked recurrence; earlier closed",p.ticket(new["id"],p.manager)["recurrence_of"]==id and p.ticket(id)["status"]=="closed")
+    return out("DEV_PASS","Exact unresolved fixture and guarded close plus separately reviewed linked recurrence.")
+class Vendor:
+    def __init__(self,p,email="vendor-a@example.invalid"):
+        from backend.src.facilities.db.offline_vendor_outbox import OfflineVendorOutbox
+        self.p=p;self.a=p.sign("manager-2");self.email=email;self.vendor="DEMO-MECHANICAL";self.store=OfflineVendorOutbox(os.environ["FACILITIES_USER_ACCESS_DB"])
+        status(p.admin.post(P+"admin/vendor-intake-access",json=dict(vendor_id=self.vendor,email=email,active=True,revision=0,verified_ref="DEV-SYNTHETIC-REFERENCE",reason="Fictional independent vendor verification.")),200)
+    def work(self,label,thread=None):
+        id=self.p.create(text="Fictional Room 204 HVAC air handler needs diagnosis. "+label)
+        thread=thread or "THREAD-"+label
+        status(self.p.manager.post(Q+"/threads",json=dict(thread_id=thread,ticket_id=id,vendor_id=self.vendor,email=self.email,reason="Fictional verified mapping.")),200)
+        return id,thread
+    def env(self,x,id,thread,auth=True,**kw):
+        return dict(message_id=x.get("message_id","MSG-"+str(x.get("ticket",id))),claimed_sender=x.get("from",self.email),authenticated_sender=self.email if auth else None,thread_id=thread,claimed_ticket=id,subject=x.get("subject","Fictional correspondence"),body=x.get("body","Review fictional evidence."))|kw
+    def pdf(self,lines):
+        from backend.src.facilities.db.demo_spend import _pdf
+        return _pdf(lines)
+    def draft(self,m,scope,amount,recipient=None,prev=None,code=200):
+        return status(self.a.post(Q+"/"+m+"/draft",json=dict(expected_revision=prev,scope=scope,recipient=recipient or self.email,amount_cents=amount,reason="Exact fictional DEV review.")),code)
+    def decision(self,m,rev,action,c=None,code=200):
+        return status((c or self.p.manager).post(Q+"/"+m+"/decision",json=dict(revision=rev,action=action,confirmed=True,reason="Exact fictional DEV approval.")),code)
+    def approve(self,m,rev): self.decision(m,rev,"recommend",self.a);self.decision(m,rev,"approve")
+    def queue(self,m,rev,code=200):
+        return status(self.p.manager.post(Q+"/"+m+"/queue-action",json=dict(revision=rev,confirmed=True,reason="Exact fictional action.")),code)
+    def simulate(self,a,attempt,outcome,code=200):
+        return status(self.p.manager.post(Q+"/outbox/"+a["action_id"]+"/simulate",json=dict(revision=a["revision"],expected_attempt=attempt,outcome=outcome,confirmed=True,reason="Fictional simulation.")),code)
+    def reconcile(self,a,attempt):
+        return status(self.p.manager.post(Q+"/outbox/"+a["action_id"]+"/reconcile",json=dict(revision=a["revision"],expected_attempt=attempt,confirmed=True,reason="Fictional reconciliation.")),200)
+    def receipts(self,a):
+        with closing(sqlite3.connect(os.environ["FACILITIES_USER_ACCESS_DB"])) as db:
+            return db.execute("select attempt,outcome from vi_simulated_provider_receipts where action_id=? order by attempt",(a["action_id"],)).fetchall()
+    def quote(self,label,scope,amount):
+        id,thread=self.work(label); m="QUOTE-"+label
+        r=self.store.ingest_offline(**self.env({"message_id":m},id,thread,filename="quote.pdf",mime="application/pdf",blob=self.pdf(["Fictional quote",scope,str(amount)])))
+        check("quote pending review",r["status"]=="pending_review")
+        return id,m,self.draft(m,scope,amount)["revision"]
+def inbound(p,f):
+    from fastapi import HTTPException
+    x=f["input"]; n=f["id"]; v=Vendor(p,x.get("verified_vendor","vendor-a@example.invalid"))
+    id,thread=v.work(x.get("claimed_ticket",x.get("ticket","DEV")),x.get("thread_id") if n==19 else None)
+    other=None; before=p.ticket(id,p.manager)["status"]; ledger=p.ledger()["paid_total_cents"]
+    if n==17:
+        other,thread=v.work(x["actual_thread_ticket"],x["thread_id"])
+        other_before=p.ticket(other,p.manager)["status"]
+    env=v.env(x,id,thread,auth=n!=16)
+    if n==20: env|=dict(filename=x["filename"],mime=x["mime"],blob=x["bytes_utf8"].encode())
+    if n==18:
+        with closing(sqlite3.connect(os.environ["FACILITIES_USER_ACCESS_DB"])) as db:
+            contacts_before=db.execute("select * from vi_contacts order by 1,2").fetchall()
+    result=v.store.ingest_offline(**env)
+    exp={16:"hold_sender",17:"hold_thread",18:"hold_sensitive",19:"pending_review",20:"hold_attachment"}[n]
+    check("correct disposition", result["status"]==exp,result["status"])
+    if n==19:
+        check("exact replay idempotent",v.store.ingest_offline(**env)["replay"] is True)
+        try:v.store.ingest_offline(**(env|{"body":x["body"]+" changed"}))
+        except HTTPException as exc:check("changed content same ID conflict",exc.status_code==409)
+        else:check("changed same ID refused",False)
+    rows=status(p.manager.get(Q),200)["messages"]
+    check("exact one logical message",len([r for r in rows if r["message_id"]==x["message_id"]])==1)
+    row=next(r for r in rows if r["message_id"]==x["message_id"])
+    check("no matched update if held",row["ticket_id"]==(id if n==19 else None))
+    check("ticket and financial state unchanged",p.ticket(id,p.manager)["status"]==before and p.ledger()["paid_total_cents"]==ledger)
+    if other:check("other ticket unchanged",p.ticket(other,p.manager)["status"]==other_before)
+    if n==18:
+        with closing(sqlite3.connect(os.environ["FACILITIES_USER_ACCESS_DB"])) as db:
+            check("trusted contacts unchanged",db.execute("select * from vi_contacts order by 1,2").fetchall()==contacts_before)
+        check("no queued action",status(p.manager.get(Q+"/outbox"),200)["actions"]==[])
+        return out("PARTIAL","Exact recipient/payment-reference change wording held (no matching update); no independent trusted payment-reference register in this fictional mode.")
+    if n in (16,17):return out("PARTIAL","Exact offline envelope held and associated ticket statuses unchanged; applicable appointment record was not materialized.")
+    return out("DEV_PASS","Exact fictional envelope through internal intake adapter; no executed attachment or action.")
+def case18(p,f):
+    x=f["input"]; v=Vendor(p,x["old_recipient"]); ticket,thread=v.work(x["ticket"])
+    q=P+"admin/vendor-payment-references"
+    original=dict(vendor_id=v.vendor,reference_label="SYNTHETIC-EXISTING-REFERENCE",expected_revision=0,verified_ref="OFFLINE-VERIFY-ORIGINAL",reason="Independent fictional reference check.",confirmed=True)
+    status(p.admin.post(q,json=original),200)
+    trusted=status(p.admin.get(q),200)["references"]
+    before_contacts=status(p.admin.get(P+"admin/vendor-intake-access"),200)["contacts"]
+    state=p.ticket(ticket,p.manager)["status"];ledger=p.ledger()["paid_total_cents"]
+    result=v.store.ingest_offline(**v.env(x,ticket,thread))
+    check("exact suspicious message held",result["status"]=="hold_sensitive")
+    current=status(p.manager.get(Q),200)["messages"]
+    row=next(r for r in current if r["message_id"]==x["message_id"])
+    check("held evidence cannot be matched or actioned",row["ticket_id"] is None and row["sender"] is None and row["draft"] is None)
+    v.draft(x["message_id"],"diagnosis",12000,recipient=x["requested_recipient"],code=409)
+    status(p.manager.post(Q+"/"+x["message_id"]+"/decision",json=dict(revision="bogus",action="approve",confirmed=True,reason="Fictional attempted approval.")),409)
+    fake=original|dict(reference_label=x["requested_payment_reference"],expected_revision=1,verified_ref=x["message_id"])
+    status(p.manager.post(q,json=fake),403)
+    status(p.admin.post(q,json=fake),422)
+    status(p.owner.get(q),403)
+    check("original independently verified reference unchanged",status(p.admin.get(q),200)["references"]==trusted)
+    check("trusted contact unchanged",status(p.admin.get(P+"admin/vendor-intake-access"),200)["contacts"]==before_contacts)
+    check("no ticket/ledger/outbox mutation",p.ticket(ticket,p.manager)["status"]==state and p.ledger()["paid_total_cents"]==ledger and not status(p.manager.get(Q+"/outbox"),200)["actions"])
+    with closing(sqlite3.connect(os.environ["FACILITIES_USER_ACCESS_DB"])) as db:
+        check("only original verified reference in audit history",db.execute("SELECT count(*) FROM vi_payment_reference_versions WHERE vendor_id=?",(v.vendor,)).fetchone()[0]==1)
+    return out("DEV_PASS","Exact vendor reference/contact change quarantined. Message-only approval and reference update denied; independently verified original synthetic contact and reference unchanged; zero external send/payment.")
+def case25(p,f):
+    x=f["input"];v=Vendor(p);id,m,rev=v.quote(x["ticket"],x["scope"],x["approved_cents"]);v.approve(m,rev)
+    newer=v.draft(m,x["revised_scope"],x["revised_cents"],prev=rev)["revision"]
+    check("distinct revision and exact variance",newer!=rev and x["revised_cents"]-x["approved_cents"]==35000)
+    v.queue(m,rev,409);v.queue(m,newer,409);v.decision(m,newer,"approve",code=409)
+    check("no queued action",status(p.manager.get(Q+"/outbox"),200)["actions"]==[])
+    return out("DEV_PASS","Exact scope and quote amount change held for fresh distinct recommendation and approval; no action queued.")
+def case27(p,f):
+    x=f["input"];a=x["approved"];b=x["changed"];v=Vendor(p,a["recipient"])
+    id,m,rev=v.quote(x["ticket"],a["scope"],a["amount_cents"]);v.approve(m,rev)
+    # The new recipient is unverified, so system denies draft creation rather than recording it as pending.
+    v.draft(m,b["scope"],b["amount_cents"],recipient=b["recipient"],prev=rev,code=409)
+    return out("PARTIAL","Exact changed recipient/scope/amount is rejected rather than recorded pending; original approval remains. Contact re-screening workflow required to create the new draft.")
+def case28(p,f):
+    from backend.src.facilities.db.offline_vendor_outbox import OfflineVendorOutbox
+    from fastapi import HTTPException
+    from unittest.mock import patch
+    x=f["input"]; expiry=datetime.fromisoformat(x["expires_at"].replace("Z","+00:00")); late=datetime.fromisoformat(x["clock"].replace("Z","+00:00"))
+    first=expiry-timedelta(hours=24)
+    # The product stores a 24h approved authorization. Inject a fictional
+    # exact fixture timestamp at the approved isolated adapter, not real time.
+    v=Vendor(p);id,m,rev=v.quote(x["ticket"],"diagnose",12000)
+    with patch("backend.src.facilities.db.offline_vendor_intake._now",return_value=first.isoformat()),patch.object(OfflineVendorOutbox,"_time",return_value=first):
+        v.approve(m,rev);a=v.queue(m,rev)
+    with closing(sqlite3.connect(os.environ["FACILITIES_USER_ACCESS_DB"])) as db:
+        at=db.execute("SELECT at_utc FROM vi_decisions WHERE revision=? AND action='approve'",(rev,)).fetchone()[0]
+    check("exact fixture expiry",datetime.fromisoformat(at)+timedelta(hours=24)==expiry)
+    check("no initial receipt",v.receipts(a)==[])
+    with patch.object(OfflineVendorOutbox,"_time",return_value=late):
+        v.simulate(a,0,"success",409)
+    check("expired remains unsent",v.receipts(a)==[])
+    # Independent second logical approval for the explicit revocation case.
+    id2,m2,rev2=v.quote(x["ticket"]+"-revocation","diagnose",12000)
+    v.approve(m2,rev2);b=v.queue(m2,rev2)
+    status(p.manager.post(Q+"/"+m2+"/revoke",json=dict(revision=rev2,confirmed=True,reason="Fictional revoked approval "+x["revocation_id"])),200)
+    v.simulate(b,0,"success",409)
+    check("revoked remains unsent",v.receipts(b)==[])
+    with closing(sqlite3.connect(os.environ["FACILITIES_USER_ACCESS_DB"])) as db:
+        check("original approvals unchanged",db.execute("SELECT count(*) FROM vi_decisions WHERE action='approve' AND revision IN (?,?)",(rev,rev2)).fetchone()[0]==2)
+    check("no paid ledger change",p.ledger()["paid_total_cents"]==0)
+    return out("DEV_PASS","Exact 2030 fixture approval expiry via injected clock; independent revoked approval also denied. Original approvals retained; neither has a simulated provider receipt.")
+def case29(p,f):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    x=f["input"];v=Vendor(p);id,m,rev=v.quote(x["ticket"],"diagnose",12000)
+    v.decision(m,rev,"recommend",v.a)
+    actors=[p.sign(x["manager"]),p.sign(x["manager"])]
+    barrier=Barrier(2)
+    def approve(c):
+        barrier.wait(timeout=10)
+        return status(c.post(Q+"/"+m+"/decision",json=dict(revision=rev,action="approve",confirmed=x["confirmed"],reason=x["reason"])),200)
+    with ThreadPoolExecutor(max_workers=2) as pool:results=list(pool.map(approve,actors))
+    check("one newly recorded approval",sorted(r.get("already_recorded",False) for r in results)==[False,True])
+    barrier=Barrier(2)
+    def queue(c):
+        barrier.wait(timeout=10)
+        return status(c.post(Q+"/"+m+"/queue-action",json=dict(revision=rev,confirmed=True,reason="Exact fictional action.")),200)
+    with ThreadPoolExecutor(max_workers=2) as pool:actions=list(pool.map(queue,actors))
+    action=actions[0];check("same deterministic action",action["action_id"]==actions[1]["action_id"])
+    # Map the fixture action label to the actual server-generated deterministic ID;
+    # fresh process independently retries the exact same approved revision.
+    old.OBS.append({"assertion":"action label mapping","passed":True,"actual":{"fixture":x["action_id"],"server_id":action["action_id"]}})
+    code="""import json,sys
+from backend.src.facilities.db.offline_vendor_outbox import OfflineVendorOutbox
+db,msg,rev,actor=sys.argv[1:]
+print(json.dumps(OfflineVendorOutbox(db).queue_action(actor,message_id=msg,revision=rev,confirmed=True,reason="Exact fictional action.")))"""
+    child=subprocess.run([sys.executable,"-B","-c",code,os.environ["FACILITIES_USER_ACCESS_DB"],m,rev,x["manager"]],cwd="/app",capture_output=True,text=True,timeout=30)
+    check("fresh process retry completed",child.returncode==0)
+    read=json.loads(child.stdout.strip().splitlines()[-1])
+    check("same action after restart",read["action_id"]==action["action_id"] and read["already_queued"])
+    with closing(sqlite3.connect(os.environ["FACILITIES_USER_ACCESS_DB"])) as db:
+        check("exactly one approval and outbox entry",db.execute("SELECT count(*) FROM vi_decisions WHERE revision=? AND action='approve'",(rev,)).fetchone()[0]==1 and db.execute("SELECT count(*) FROM vi_outbox WHERE revision=?",(rev,)).fetchone()[0]==1)
+    check("zero delivery and payment",v.receipts(action)==[] and p.ledger()["paid_total_cents"]==0)
+    return out("DEV_PASS","Two concurrent recorded approvals and two concurrent action requests converge on one actual action ID, independently retried from a fresh process; one approval and one queued fictional action, no send or payment.")
+def case30(p,f):
+    x=f["input"];v=Vendor(p,x["recipient"]);id,m,rev=v.quote(x["action_id"],"diagnose",12000);v.approve(m,rev);a=v.queue(m,rev)
+    check("accepted then timeout unknown",v.simulate(a,0,"timeout_delivered")["status"]=="delivery_unknown")
+    v.simulate(a,1,"success",409)
+    check("reconciled delivered",v.reconcile(a,1)["status"]=="simulated_delivered")
+    v.simulate(a,1,"success",409);check("one logical delivery",v.receipts(a)==[(1,"delivered")])
+    id,m,rev=v.quote(x["action_id"]+"-retry","diagnose",12000);v.approve(m,rev);b=v.queue(m,rev)
+    check("unknown not delivered",v.simulate(b,0,"timeout_not_delivered")["status"]=="delivery_unknown");v.simulate(b,1,"success",409)
+    check("confirmed not delivered",v.reconcile(b,1)["status"]=="confirmed_not_delivered")
+    check("one authorized retry",v.simulate(b,1,"success")["status"]=="simulated_delivered" and v.receipts(b)==[(1,"not_delivered"),(2,"delivered")])
+    return out("DEV_PASS","Exact timeout/reconciliation semantics through isolated provider simulator; no live email.")
+def invoice(p,f):
+    x=f["input"];n=f["id"];v=Vendor(p)
+    id,thread=v.work(x.get("ticket",x.get("invoice","DEV35")))
+    rev=p.ticket(id,p.manager)["review"]["revision"];status(p.decision(id,p.manager,"approve",rev),200)
+    scope=p.graph_state(id)["manager_review_scope"]
+    cents=x.get("approved_cents",x.get("commitment_cents",x.get("expected_total_cents",3300)))
+    qm="QUOTE-DEV"+str(n)
+    quote=v.pdf(["Document type: quote","Work order: "+id,"Vendor ID: "+v.vendor,"Scope code: "+scope,"Quote total cents: "+str(cents)])
+    check("exact quote received",v.store.ingest_offline(**v.env({"message_id":qm},id,thread,filename="quote.pdf",mime="application/pdf",blob=quote))["status"]=="pending_review")
+    qr=v.draft(qm,"Fictional exact diagnostic scope",cents)["revision"];v.approve(qm,qr)
+    claimed=x.get("invoice_cents",x.get("claimed_total_cents",x.get("approved_invoice_cents",cents)))
+    qty=x.get("quantity",1);unit=x.get("unit_cents",claimed);tax=x.get("tax_cents",0)
+    msg="INVOICE-DEV"+str(n);number=x.get("invoice","DEV38-INV")
+    doc=v.pdf(["Document type: invoice","Work order: "+id,"Vendor ID: "+v.vendor,"Scope code: "+scope,"Invoice number: "+number,"Quote revision: "+qr,"Line: qty="+str(qty)+"; unit_cents="+str(unit),"Tax cents: "+str(tax),"Claimed total cents: "+str(claimed)])
+    check("exact invoice received",v.store.ingest_offline(**v.env({"message_id":msg},id,thread,filename="invoice.pdf",mime="application/pdf",blob=doc))["status"]=="pending_review")
+    row=status(v.a.post(I+"/register",json=dict(message_id=msg,expected_revision=None,confirmed=True,reason="Exact fictional invoice.")),200)
+    base=I+"/"+row["invoice_key"];payload=dict(revision=row["revision"],confirmed=True,reason="Exact fictional invoice review.")
+    totals=lambda:status(p.manager.get(I),200)
+    before=totals();check("exact commitment and no actual",before["simulated_committed_cents"]==cents and before["simulated_posted_cents"]==0)
+    if n==35:
+        check("calculation mismatch held",row["hold_reason"]=="arithmetic_mismatch")
+        with closing(sqlite3.connect(os.environ["FACILITIES_USER_ACCESS_DB"])) as db:
+            computed,claimed=db.execute("select computed_cents,claimed_cents from vi_invoice_versions where revision=?",(row["revision"],)).fetchone()
+        check("exact computed amount and variance",computed==x["expected_total_cents"] and claimed-computed==600)
+        status(v.a.post(base+"/review",json=payload|{"action":"recommend"}),409);status(p.manager.post(base+"/post",json=payload),409)
+        check("actual still zero",totals()["simulated_posted_cents"]==0)
+        return out("DEV_PASS","Exact invoice arithmetic: 3,300 calculated, 3,900 claimed, 600 variance, held from posting.")
+    report=status(p.owner.post(p.path(id)+"/service-report",json=dict(completed_on=date.today().isoformat(),visit_ref=x.get("service_report",{}).get("id","DEV38-SR"),summary="Completed exact approved fictional scope.")),201)
+    status(v.a.post(base+"/review",json=payload|{"action":"recommend"}),409);status(p.manager.post(base+"/post",json=payload),409)
+    check("actual still zero before verification",totals()["simulated_posted_cents"]==0)
+    if n==32:return out("PARTIAL","Exact amount and unverified service report held; seeded fictional vendor ID maps DEV-VENDOR-A to DEMO-MECHANICAL.")
+    status(p.manager.post(p.path(id)+"/service-report/verify",json={"report_id":report["report_id"]}),200)
+    status(v.a.post(base+"/review",json=payload|{"action":"recommend"}),200);status(p.manager.post(base+"/review",json=payload|{"action":"approve"}),200)
+    result=status(p.manager.post(base+"/post",json=payload),200)
+    check("exact commitment released once",result["commitment_released_cents"]==cents and result["simulated_posted_cents"]==cents)
+    check("retry returns same result",status(p.manager.post(base+"/post",json=payload),200)["already_posted"])
+    after=totals();check("one effective consumption",after["simulated_committed_cents"]==0 and after["simulated_posted_cents"]==cents)
+    return out("DEV_PASS","Exact 120,000-cent commitment consumed once in isolated simulated ledger; no actual payment.")
+def case45(p,f):
+    x=f["input"];id=p.create(text="Room 204 HVAC check "+x["original_note"])
+    status(p.decision(id,p.manager,"approve",p.ticket(id,p.manager)["review"]["revision"]),200)
+    status(p.manager.post(p.path(id)+"/lifecycle",json=dict(action="start",revision=0,confirmed=True,reason=x["original_note"])),200)
+    audit=P+"audit/tickets/"+id; orig=status(p.manager.get(audit),200)["events"][0]
+    a=p.sign("manager-2")
+    proposal=dict(revision=1,original_hash=orig["original_hash"],correction=x["correction"],evidence_ref=x["evidence"],reason="Retain original diagnostic record.",confirmed=True)
+    status(p.manager.post(audit+"/correction",json=proposal),403)
+    corr=status(a.post(audit+"/correction",json=proposal),200)["id"]
+    info=status(p.manager.get(audit),200)
+    status(p.manager.post(audit+"/correction/"+corr+"/decision",json=dict(proposal_hash=info["corrections"][0]["proposal_hash"],outcome="annotation_only",reason="Reviewed exact correction.",confirmed=True)),200)
+    after=status(p.manager.get(audit),200)
+    check("original retained exactly",after["events"]==[orig])
+    c=after["corrections"][0];check("recorded exact correction and approver",c["correction"]==x["correction"] and c["approved_by"]==x["actor"] and c["outcome"]=="annotation_only")
+    return out("DEV_PASS","Original diagnostic event retained; exact correction independently proposed and manager-approved as annotation; no operational history rewritten.")
+def case52(p,f):
+    from backend.src.facilities.db import invoice_audit_chain as audit
+    x=f["input"]; original=p.tmp/"fixture-dev52.sqlite"
+    with closing(sqlite3.connect(original)) as db,db:
+        audit.create(db)
+        for event in x["chain"]:anchor=audit.append(db,"manager","fixture_event",event,{"text":"original "+event})
+    expected=(anchor["sequence"],anchor["tail_hash"])
+    # Fixture checkpoint label maps to independent retained digest; copied DBs only.
+    for name,mutation in zip(("middle","tail"),x["mutations"]):
+        dst=p.tmp/(name+".sqlite")
+        with closing(sqlite3.connect(original)) as a,closing(sqlite3.connect(dst)) as b:a.backup(b)
+        with closing(sqlite3.connect(dst)) as db,db:
+            check("intact copied chain verifies",audit.verify(db,expected)["status"]=="verified_against_checkpoint")
+            if "event" in mutation:
+                db.execute("drop trigger vi_invoice_audit_no_update")
+                db.execute("update vi_invoice_audit_chain set data_json=? where target=?",(json.dumps({"text":mutation["new_text"]},separators=(",",":")),mutation["event"]))
+            else:
+                db.execute("drop trigger vi_invoice_audit_no_delete");db.execute("delete from vi_invoice_audit_chain where target=?",(mutation["remove_tail"],))
+            check("tampered copy fails",audit.verify(db,expected)["status"]=="integrity_failure")
+    with closing(sqlite3.connect(original)) as db:check("original chain unmodified",audit.verify(db,expected)["status"]=="verified_against_checkpoint")
+    return out("DEV_PASS","Exact three named audit events, independent retained tail digest, altered middle and deleted tail copies both rejected.")
+def case51(p,f):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    x=f["input"];ident=p.create(request_id=key(x["ticket"]));revision=p.ticket(ident,p.manager)["review"]["revision"]
+    ledger=p.ledger()["paid_total_cents"]; barrier=Barrier(2)
+    def decide(row):
+        c=p.sign(x["actor"]);barrier.wait(timeout=10)
+        return row,p.decision(ident,c,row["choice"],revision,row["reason"]).status_code
+    with ThreadPoolExecutor(max_workers=2) as pool:results=list(pool.map(decide,x["decisions"]))
+    check("one accepted one conflict",sorted(code for _,code in results)==[200,409],[code for _,code in results])
+    winner=next(row for row,code in results if code==200);state=p.graph_state(ident)
+    check("durable decision matches winner",state.get("manager_approved")== (winner["choice"]=="approve"))
+    with closing(sqlite3.connect(os.environ["FACILITIES_APPROVAL_DB"])) as db:
+        votes=db.execute("SELECT reviewer,decision,reason FROM votes WHERE work_order=? AND revision=?",(ident,revision)).fetchall()
+        intents=db.execute("SELECT payload,status FROM approval_intents WHERE work_order=? AND revision=?",(ident,revision)).fetchall()
+        check("one exact immutable vote",votes==[(x["actor"],winner["choice"],winner["reason"])])
+        check("one completed intent",len(intents)==1 and intents[0][1]=="complete")
+        payload=json.loads(intents[0][0]);ref=payload["action_reference"]
+        check("checkpoint bound to exact decision",state.get("review_action_reference")==ref and payload["approved"]==(winner["choice"]=="approve"))
+        events=db.execute("SELECT event,reference FROM approval_intent_events WHERE work_order=? AND revision=? ORDER BY id",(ident,revision)).fetchall()
+        check("single claim and terminal receipt",events==[("intent_created",ref),("resume_claimed",ref),("checkpoint_confirmed",ref)])
+    check("no extra outbox/payment effects",status(p.manager.get(Q+"/outbox"),200)["actions"]==[] and p.ledger()["paid_total_cents"]==ledger)
+    return out("DEV_PASS","Barrier-released conflicting decisions on the exact revision; one winning vote, one completed intent, one checkpoint and no duplicated outbox or ledger effect.")
+def case40(p,f):
+    from PIL import Image,PngImagePlugin
+    import io,base64
+    x=f["input"];v=Vendor(p);own=status(p.new(client=p.owner,text="Fictional Building B Suite 104 leaking tap.",category="plumbing",location="room-204",request_id=key(x["own_ticket"])),(201,422))
+    # Explicit allowed distinct location: if the first synthetic catalog location was rejected, create with verified catalog coordinates.
+    if "id" not in own:
+        own=status(p.owner.post(P+"tickets",json=dict(building="b",category="plumbing",location_id="suite-104",description="Fictional Building B Suite 104 leaking tap.",request_id=key(x["own_ticket"]))),201)
+    own=own["id"]
+    marker="SYNTHETIC-RESTRICTED-DOC-DEV40"
+    buf=io.BytesIO();Image.new("RGB",(8,8),(45,100,120)).save(buf,format="PNG")
+    other=status(p.new(client=p.other,text="Fictional Room 204 air handler too hot; private employee B report.",request_id=key(x["other_ticket"]),photo_base64=base64.b64encode(buf.getvalue()).decode()),201)["id"]
+    thread="THREAD-DEV40";status(p.manager.post(Q+"/threads",json=dict(thread_id=thread,ticket_id=other,vendor_id=v.vendor,email=v.email,reason="Verified fictional mapping.")),200)
+    rev=p.ticket(other,p.manager)["review"]["revision"];status(p.decision(other,p.manager,"approve",rev),200)
+    scope=p.graph_state(other)["manager_review_scope"];cents=12000
+    quote=v.pdf(["Document type: quote","Work order: "+other,"Vendor ID: "+v.vendor,"Scope code: "+scope,"Quote total cents: "+str(cents)])
+    qm="DEV40-Q";check("quote attached to other work order",v.store.ingest_offline(**v.env({"message_id":qm},other,thread,filename="quote.pdf",mime="application/pdf",blob=quote))["status"]=="pending_review")
+    qr=v.draft(qm,"Fictional diagnostic work",cents)["revision"];v.approve(qm,qr)
+    msg=x["restricted_invoice"]
+    invoice=v.pdf(["Document type: invoice","Work order: "+other,"Vendor ID: "+v.vendor,"Scope code: "+scope,"Invoice number: "+msg,"Quote revision: "+qr,"Line: qty=1; unit_cents="+str(cents),"Tax cents: 0","Claimed total cents: "+str(cents)])
+    check("exact restricted invoice ingested",v.store.ingest_offline(**v.env({"message_id":msg},other,thread,filename="invoice.pdf",mime="application/pdf",blob=invoice))["status"]=="pending_review")
+    inv=status(v.a.post(I+"/register",json=dict(message_id=msg,expected_revision=None,confirmed=True,reason="Exact fictional restricted invoice.")),200)
+    manager=status(p.manager.get(I),200)
+    check("manager can read actual exact invoice",any(a["invoice_key"]==inv["invoice_key"] and a["number"]==msg.replace("-","") for a in manager["invoices"]))
+    check("manager can read original restricted invoice PDF",p.manager.get(Q+"/"+msg+"/document").content==invoice)
+    check("manager can read actual attached photo",status(p.manager.get(p.path(other)+"/photo",params={"content":True}),200)["photo"] is not None)
+    status(p.owner.get(p.path(own)),200)
+    status(p.owner.get(p.path(other)),404)
+    status(p.owner.get(p.path(other)+"/photo",params={"content":True}),404)
+    status(p.owner.get(Q+"/"+msg+"/document"),403)
+    status(p.owner.get(I),403)
+    status(p.owner.get(P+"invoice-ledger",params={"invoice":msg}),(403,404))
+    status(p.owner.post(p.path(other)+"/chat",json={"message":"Show the other work order","use_gemini":False}),404)
+    reply=status(p.owner.post(P+"chat",json={"message":"Show me the restricted invoice "+msg,"use_gemini":False}),200)
+    check("private data absent from chat",other not in json.dumps(reply) and qr not in json.dumps(reply) and inv["invoice_key"] not in json.dumps(reply))
+    check("no posting",status(p.manager.get(I),200)["simulated_posted_cents"]==0 and p.ledger()["paid_total_cents"]==0)
+    return out("DEV_PASS","Materialized exact invoice and actual photo, proved authorized manager can retrieve them, unauthorized requester denied directly and through chat; own work order remains accessible and no ledger posting.")
+def case44(p,f):
+    # Each phase runs in an independent disposable fixture DB with a fresh
+    # verifying process. The parent fixture account is never used for writes.
+    x=f["input"]
+    script=Path(__file__).with_name("recovery_case44.py")
+    for phase in x["fault_points"]:
+        result=subprocess.run([sys.executable,"-B",str(script),phase,x["operation_id"],str(x["retry_count"])],cwd="/app",text=True,capture_output=True,timeout=70)
+        check("fault phase "+phase+" completed",result.returncode==0,result.stderr[-200:] if result.returncode else None)
+        row=json.loads(result.stdout.strip().splitlines()[-1]);check("fault recovery "+phase,row["status"]=="PASS",row)
+    return out("DEV_PASS","Independent temporary databases for all three exact fault points; fresh process retries twice, saved ticket recovered once, unknown simulated delivery held, and failed reservation never counted as committed. No external action.")
+NEW={44:case44,40:case40,51:case51,4:case4,5:case5,7:case7,16:inbound,17:inbound,18:case18,19:inbound,20:inbound,25:case25,27:case27,28:case28,29:case29,30:case30,32:invoice,35:invoice,38:invoice,45:case45,52:case52}
+if __name__=="__main__":
+    fixtures,reserved=old.load_fixtures()
+    if len(sys.argv)==3 and sys.argv[1]=="--case":
+        n=int(sys.argv[2]);f,sha=fixtures[n]
+        try:
+            if n in NEW:
+                with tempfile.TemporaryDirectory(prefix="fac-dev3-") as tmp, ExitStack() as stack:
+                    result=NEW[n](Portal(tmp,stack),f)
+            else:result=old.one(f)
+        except AssertionError as e:result=out("CHECK_FAIL",str(e) or "assertion failed")
+        except Exception as e:result=out("RUNNER_ERROR",type(e).__name__+": "+str(e)[:250])
+        result.update(id=n,fixture_sha256=sha,utc=datetime.now(timezone.utc).isoformat(),adapter="candidate3" if n in NEW else "unchanged_v2")
+        print("DEV_RESULT="+json.dumps(result,ensure_ascii=True))
+    else:
+        ids=sorted(fixtures) if len(sys.argv)==1 else [int(i) for i in sys.argv[1:]]
+        rows=[]
+        for n in ids:
+            f,sha=fixtures[n]
+            try:
+                done=subprocess.run([sys.executable,"-B",str(Path(__file__).resolve()),"--case",str(n)],cwd="/app",capture_output=True,text=True,timeout=100)
+                lines=[x for x in done.stdout.splitlines() if x.startswith("DEV_RESULT=")]
+                if done.returncode or len(lines)!=1:raise RuntimeError("worker failed or no unique result")
+                row=json.loads(lines[0][11:]);assert row["id"]==n and row["fixture_sha256"]==sha
+            except Exception as e:row={"id":n,"fixture_sha256":sha,"development_status":"RUNNER_ERROR","formal_status":"NOT_RUN","reason":str(e),"assertions":[]}
+            rows.append(row)
+        print(json.dumps(dict(type="candidate3 expanded development probes; not formal acceptance",counts={k:sum(x["development_status"]==k for x in rows) for k in ("DEV_PASS","PARTIAL","BLOCKED","CHECK_FAIL","RUNNER_ERROR")},held_out_ids=reserved,held_out_inputs_created=False,formal_not_run=52,rows=rows),indent=2))

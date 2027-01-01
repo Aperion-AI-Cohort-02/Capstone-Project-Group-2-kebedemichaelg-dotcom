@@ -21,6 +21,7 @@ import imaplib
 import os
 import hashlib
 import sqlite3
+from backend.src.facilities.db.classroom_sqlite import connect_sqlite
 import tempfile
 from datetime import datetime, timezone
 from secrets import compare_digest
@@ -39,7 +40,7 @@ from pydantic import BaseModel, Field, StrictBool
 from ..workflow.graph import build_graph
 from ..config import ROOT, runtime_variables
 from ..db.storage import store_path
-from ..rules.approvals import record_review, _required_reviewers, _ensure_review_flags, _current_review_hold
+from ..rules.approvals import record_review, _required_reviewers, _ensure_review_flags, _current_review_hold, unresolved_intent, reconcile_intent
 from .role_portal import PORTAL_PREFIX, register_role_portal
 
 @asynccontextmanager
@@ -229,7 +230,7 @@ def _portal_review_detail(ticket_id):
     state = ticket["state"]
     hold = None
     if revision:
-        with closing(sqlite3.connect(_approval_store(), timeout=10)) as db:
+        with closing(connect_sqlite(_approval_store(), timeout=10)) as db:
             _ensure_review_flags(db)
             hold = _current_review_hold(db, ticket_id, revision)
     actions = []
@@ -319,8 +320,22 @@ def _portal_review_detail(ticket_id):
         for row in spend_documents:
             findings.append({"label":"Fictional " + row["kind"] + " (read-only)",
                              "value":f'{row["source"]}: USD {row["amount"]}. {row["scope"]}'})
+    recovery = unresolved_intent(ticket_id)
+    if recovery:
+        revision = recovery["revision"]
+        actions = []
+        decision = "Approval journal requires reconciliation; work is held."
+        findings.append({"label":"Approval recovery", "value":f'{recovery["status"]}: saved decision by {recovery["reviewer"]}. Reference {recovery["reference"]}. No dispatch or payment is authorized.'})
+        if recovery["status"] == "running":
+            findings.append({"label":"Operator procedure","value":"A different manager who did not vote may verify matching terminal checkpoint evidence. If inconclusive, hold the work order; never replay it."})
+            actions.append({"id":"reconcile_intent","label":"Verify saved approval checkpoint","reason_required":True})
+        elif recovery["status"] == "pending":
+            findings.append({"label":"Original decision","value":("Approve" if recovery["approved"] else "Reject") + ": " + recovery["reason"]})
+            findings.append({"label":"Operator procedure","value":"The original reviewer must retry the exact saved decision and reason; a new vote is not permitted."})
+            actions.append({"id":"approve" if recovery["approved"] else "reject","label":"Resume exact recorded decision","reason_required":bool(recovery["reason"])})
     invoice_stage = bool(invoice_links or state.get("invoice_source") or state.get("work_verified") is True)
     return {"findings":findings,"actions":actions,"revision":revision,"hold":hold,"decision":decision,
+            "approval_recovery": recovery,
             "spend_documents":spend_documents,"spend_lifecycle":spend_lifecycle,
             "invoice_ledger_enabled":invoice_enabled,"invoice_links":invoice_links,
             "invoice_stage":invoice_stage,
@@ -330,6 +345,9 @@ def _portal_review_detail(ticket_id):
 def _portal_decision(ticket_id, payload, manager):
     if os.getenv("FACILITIES_SPLIT_MODE") == "1" and ticket_id.startswith("WO-PORTAL-DEMO-SPEND-"):
         raise HTTPException(409,"This saved practice lifecycle is read-only.")
+    if payload.action == "reconcile_intent":
+        return reconcile_intent(ticket_id,payload.revision,manager,payload.reason,graph=graph,
+                                approval_store=_approval_store,config=_config)
     if payload.action == "approve" and payload.reason.strip():
         # Optional justification remains in the audit history.
         pass

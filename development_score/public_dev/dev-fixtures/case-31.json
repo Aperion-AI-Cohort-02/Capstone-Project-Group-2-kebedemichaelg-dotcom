@@ -1,0 +1,23 @@
+{
+  "id": 31,
+  "title": "Verified repair without invoice",
+  "split": "DEV",
+  "critical": false,
+  "model_driven": false,
+  "ai_judgment": false,
+  "required_runs": 1,
+  "fixture_status": "DRAFT_FOR_REVIEW_NOT_EXECUTED",
+  "input": {
+    "ticket": "DEV31-WO",
+    "state": "closed",
+    "verified_by": "manager",
+    "completion_ref": "DEV31-SR",
+    "invoice": null,
+    "approved_cents": 60000,
+    "actual_cents": 0
+  },
+  "steps": "Retrieve ticket and manager invoice follow-up list; query actual spend.",
+  "expected": "Repair status closed/verified; invoice pending separately; actual remains 0; follow-up remains open.",
+  "unchanged": "original verification preserved; no fake invoice",
+  "execution_boundary": "isolated fictional records and simulated providers only; no live Gemini, email, calendars, vendor dispatch, payments or existing demo/staging volume; reset to independent fixture preconditions for each run"
+}

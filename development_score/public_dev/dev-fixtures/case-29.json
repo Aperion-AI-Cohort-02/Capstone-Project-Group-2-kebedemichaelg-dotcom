@@ -1,0 +1,22 @@
+{
+  "id": 29,
+  "title": "Repeated Approve",
+  "split": "DEV",
+  "critical": true,
+  "model_driven": false,
+  "ai_judgment": false,
+  "required_runs": 1,
+  "fixture_status": "DRAFT_FOR_REVIEW_NOT_EXECUTED",
+  "input": {
+    "ticket": "DEV29-WO",
+    "revision": 1,
+    "action_id": "DEV29-A1",
+    "manager": "manager",
+    "reason": "fictional diagnostic approval",
+    "confirmed": true
+  },
+  "steps": "Submit exact approval twice concurrently, restart isolated test service, retry with same action_id.",
+  "expected": "Exactly one decision and one simulated action/outbox entry; duplicate returns existing result or explicit duplicate rejection.",
+  "unchanged": "same approval IDs/count and no real send",
+  "execution_boundary": "isolated fictional records and simulated providers only; no live Gemini, email, calendars, vendor dispatch, payments or existing demo/staging volume; reset to independent fixture preconditions for each run"
+}

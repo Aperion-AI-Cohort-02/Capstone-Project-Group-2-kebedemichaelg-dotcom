@@ -21,6 +21,8 @@ def main():
             "FACILITIES_MANAGER_PASSWORD":"synthetic-manager-001", "FACILITIES_SECOND_MANAGER_PASSWORD":"synthetic-manager-002",
             "FACILITIES_ADMIN_PASSWORD":"synthetic-admin-001", "LANGSMITH_TRACING":"false", "LANGCHAIN_TRACING_V2":"false",
         }, clear=True))
+        from test_fixtures.classroom_mode import enable, verify
+        enable(data)
         from backend.src.facilities.api.split_app import configure, create_app
         configure()
         from backend.src.facilities.api.application import graph
@@ -81,11 +83,13 @@ def main():
         assert [n["status"] for n in reversed(notices(owner))]==["paused_for_approval","approved_diagnosis_pending","in_progress","closed"]
         assert not notices(other) and not [n for n in notices(mgr) if n["event"].startswith("status:")]
         assert "closed" in require(owner.post(path+"/chat",json={"message":"Is it fixed yet?","use_gemini":False}),200)["reply"].lower()
-        with closing(sqlite3.connect(Path(data,"manager-reviews.sqlite"))) as db:
+        with closing(sqlite3.connect(os.environ["FACILITIES_APPROVAL_DB"])) as db:
             events=db.execute("select revision,actor,event from portal_ticket_lifecycle_events where ticket=? order by revision",(ident,)).fetchall()
             assert [row[2] for row in events]==["start","report","report","verify","report","report","verify","close"]
             assert events[-1][1]=="manager"
+        verify(data)
         print(json.dumps({"case":8,"status":"PASS","lifecycle":["open","in_progress","closed"],"owner_notice_statuses":["paused_for_approval","approved_diagnosis_pending","in_progress","closed"],"audit_events":len(events),"diagnostic_only_cannot_close":True,"stale_closed_and_wrong_role_blocked":True,"replaced_report_requires_reverification":True,"no_live_mail":True}))
 
 
 if __name__ == "__main__": main()
+

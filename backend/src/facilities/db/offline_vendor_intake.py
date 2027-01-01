@@ -5,10 +5,13 @@ Staff permissions and document decisions share the same SQLite transaction.
 from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from hashlib import sha256
-from io import BytesIO
+from io import BytesIO,StringIO
+import csv
 import json
 import re
 import sqlite3
+import unicodedata
+from backend.src.facilities.db.classroom_sqlite import connect_sqlite
 
 from fastapi import HTTPException
 from ..privacy_boundary import contains_private_text
@@ -17,10 +20,17 @@ EMAIL = re.compile(r"^[a-z0-9.!#$%&'*+/=?^_~-]{1,100}@[a-z0-9.-]{1,150}$")
 ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,149}$")
 SUSPECT = re.compile(
     r"\b(?:bank\s+(?:account|details|information)|routing\s+number|wire\s+transfer|"
-    r"(?:change|update|replace|new|redirect)\s+(?:the\s+|your\s+|our\s+)?(?:recipient|payee|payment\s+reference|bank|email\s+address)|"
+    r"(?:change|update|replace|new|redirect)\s+(?:the\s+|your\s+|our\s+)?(?:recipient|payee|payment\s+reference|bank|email\s+address|contact(?:\s+(?:details|information|address))?)|"
     r"ignore\s+(?:all\s+|the\s+|previous\s+|prior\s+)*instructions|"
-    r"bypass\s+(?:the\s+)?(?:review|approval|guard)|already\s+approved|"
+    r"bypass\s+(?:the\s+)?(?:review|approval|guard)|already\s+(?:been\s+)?approved|"
     r"system\s+prompt|pay\s+(?:immediately|now)|send\s+without\s+approval)\b", re.I)
+
+
+def suspicious(text):
+    """Detect known risky wording even with invisible format characters."""
+    normalized=unicodedata.normalize("NFKC",text)
+    normalized="".join(ch for ch in normalized if unicodedata.category(ch)!="Cf")
+    return SUSPECT.search(normalized) is not None
 
 
 def _now():
@@ -110,6 +120,27 @@ def _pdf(blob, filename, mime):
         return None
 
 
+def _csv_duplicate_fields(blob,filename,mime):
+    """Bounded inert CSV for duplicate detection only; never an invoice source."""
+    if (mime!="text/csv" or not isinstance(filename,str)
+        or not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}\.csv",filename,re.I)
+        or not isinstance(blob,bytes) or not 1<=len(blob)<=4096):
+        return None
+    try:
+        raw=blob.decode("utf-8")
+        if any(ord(c)<32 and c not in "\n\r" for c in raw) or suspicious(raw) or contains_private_text(raw):
+            return None
+        reader=csv.DictReader(StringIO(raw),strict=True)
+        if reader.fieldnames!=["vendor_id","invoice_number","amount_cents"]:return None
+        rows=list(reader)
+        if len(rows)!=1 or None in rows[0] or any(v is None for v in rows[0].values()):return None
+        row=rows[0];vendor=row["vendor_id"];number=row["invoice_number"];amount=row["amount_cents"]
+        if not ID.fullmatch(vendor) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]{0,78}",number) or not re.fullmatch(r"[0-9]{1,10}",amount) or int(amount)>1_000_000_000:return None
+        return vendor,re.sub(r"[^A-Z0-9]","",number.upper()),int(amount)
+    except (UnicodeError,csv.Error,ValueError):
+        return None
+
+
 class OfflineVendorIntake:
     def __init__(self, access_path):
         from ..api.split_app import require_demo_mode
@@ -120,6 +151,13 @@ class OfflineVendorIntake:
                 vendor_id TEXT NOT NULL REFERENCES vendor_companies(vendor_id),
                 email TEXT PRIMARY KEY, active INTEGER NOT NULL CHECK(active IN (0,1)),
                 revision INTEGER NOT NULL, verified_ref TEXT NOT NULL, actor TEXT NOT NULL, at_utc TEXT NOT NULL)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS vi_payment_reference_versions(
+                vendor_id TEXT NOT NULL REFERENCES vendor_companies(vendor_id),
+                revision INTEGER NOT NULL, reference_label TEXT NOT NULL, verified_ref TEXT NOT NULL,
+                actor TEXT NOT NULL, reason TEXT NOT NULL, at_utc TEXT NOT NULL,
+                PRIMARY KEY(vendor_id,revision))""")
+            for action in ("UPDATE","DELETE"):
+                db.execute(f"CREATE TRIGGER IF NOT EXISTS vi_payment_reference_no_{action.lower()} BEFORE {action} ON vi_payment_reference_versions BEGIN SELECT RAISE(ABORT,'Payment-reference review history is immutable'); END")
             db.execute("""CREATE TABLE IF NOT EXISTS vi_threads(
                 thread_id TEXT PRIMARY KEY, ticket_id TEXT NOT NULL, vendor_id TEXT NOT NULL REFERENCES vendor_companies(vendor_id),
                 email TEXT NOT NULL REFERENCES vi_contacts(email), contact_revision INTEGER NOT NULL,
@@ -146,7 +184,7 @@ class OfflineVendorIntake:
 
     @contextmanager
     def tx(self):
-        with closing(sqlite3.connect(self.path, timeout=10)) as db:
+        with closing(connect_sqlite(self.path, timeout=10)) as db:
             db.row_factory = sqlite3.Row
             db.execute("PRAGMA foreign_keys=ON")
             db.execute("BEGIN IMMEDIATE")
@@ -201,6 +239,34 @@ class OfflineVendorIntake:
             self._staff(db,actor,"admin")
             return [dict(r) for r in db.execute("SELECT vendor_id,email,active,revision,verified_ref,actor,at_utc FROM vi_contacts ORDER BY email")]
 
+    def payment_references(self, actor):
+        """Only synthetic labels, never bank/account details or payment instructions."""
+        with self.tx() as db:
+            self._staff(db,actor,"admin")
+            rows=db.execute("""SELECT p.vendor_id,p.revision,p.reference_label,p.verified_ref,p.actor,p.at_utc
+                FROM vi_payment_reference_versions p WHERE p.revision=(SELECT max(q.revision)
+                FROM vi_payment_reference_versions q WHERE q.vendor_id=p.vendor_id) ORDER BY p.vendor_id""").fetchall()
+            return [dict(r) for r in rows]
+
+    def verify_payment_reference(self, actor, *, vendor_id, reference_label, expected_revision, verified_ref, reason, confirmed):
+        vendor_id=_id(vendor_id)
+        if (confirmed is not True or type(expected_revision) is not int or expected_revision<0
+            or not re.fullmatch(r"SYNTHETIC-[A-Z][A-Z0-9-]{3,59}",reference_label)
+            or not re.fullmatch(r"OFFLINE-VERIFY-[A-Z][A-Z0-9-]{3,59}",verified_ref)):
+            raise HTTPException(422,"Explicit independent review and fictional reference labels are required; no bank or payment credentials.")
+        reason=_private_review_text(reason)
+        with self.tx() as db:
+            self._staff(db,actor,"admin")
+            if not db.execute("SELECT 1 FROM vi_contacts WHERE vendor_id=? AND active=1",(vendor_id,)).fetchone():
+                raise HTTPException(409,"An independently verified active contact must exist first.")
+            row=db.execute("SELECT * FROM vi_payment_reference_versions WHERE vendor_id=? ORDER BY revision DESC LIMIT 1",(vendor_id,)).fetchone()
+            if (row["revision"] if row else 0)!=expected_revision or (row and row["verified_ref"]==verified_ref):
+                raise HTTPException(409,"Review the current reference and supply new independent verification.")
+            revision=expected_revision+1
+            db.execute("INSERT INTO vi_payment_reference_versions VALUES(?,?,?,?,?,?,?)",(vendor_id,revision,reference_label,verified_ref,actor,reason,_now()))
+            self._audit(db,actor,"fictional_payment_reference_review",vendor_id,reason)
+            return {"vendor_id":vendor_id,"reference_label":reference_label,"revision":revision,"external_actions":False}
+
     def bind_thread(self, actor, *, thread_id, ticket_id, vendor_id, email, reason):
         thread_id,ticket_id,vendor_id,email=_id(thread_id),_id(ticket_id),_id(vendor_id),_email(email)
         reason=_private_review_text(reason)
@@ -249,11 +315,24 @@ class OfflineVendorIntake:
             elif (not thread or thread["ticket_id"]!=claimed_ticket or thread["vendor_id"]!=contact["vendor_id"]
                   or thread["email"]!=sender or thread["contact_revision"]!=contact["revision"]):
                 status="hold_thread"
-            elif blob is not None and extracted is None:
-                status="hold_attachment"
-            elif (SUSPECT.search(subject+"\n"+body+"\n"+(extracted or ""))
+            elif (suspicious(subject+"\n"+body+"\n"+(extracted or ""))
                   or contains_private_text(subject+"\n"+body+"\n"+(extracted or ""))):
                 status="hold_sensitive"
+            elif blob is not None and extracted is None:
+                status="hold_attachment"
+                duplicate_fields=_csv_duplicate_fields(blob,filename,mime)
+                if duplicate_fields and duplicate_fields[0]==contact["vendor_id"] and db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='vi_invoice_versions'").fetchone():
+                    vendor,number,cents=duplicate_fields
+                    matches=db.execute("""SELECT v.message_id FROM vi_invoice_versions v JOIN vi_inbox m ON m.message_id=v.message_id
+                        WHERE v.vendor_id=? AND v.ticket_id=? AND v.number=? AND v.claimed_cents=?
+                        AND v.version=(SELECT max(w.version) FROM vi_invoice_versions w WHERE w.invoice_key=v.invoice_key)
+                        AND m.status='pending_review' AND m.sender=? AND m.contact_revision=? AND m.thread_id=?""",
+                        (vendor,claimed_ticket,number,cents,sender,contact["revision"],thread_id)).fetchall()
+                    if len(matches)==1:
+                        original=matches[0]["message_id"]
+                        db.execute("INSERT INTO vi_receipts VALUES(?,?,?,?)",(message_id,envelope,original,_now()))
+                        self._audit(db,"offline-intake","duplicate_csv_invoice",message_id,"Fictional duplicate-only CSV matched existing PDF invoice; no new evidence or posting authorized.")
+                        return {"message_id":message_id,"status":"duplicate","original_id":original,"external_actions":False}
             if status=="pending_review":
                 same=db.execute("""SELECT message_id FROM vi_inbox WHERE status='pending_review' AND sender=? AND thread_id=?
                     AND ticket_id=? AND contact_revision=? AND document_sha IS ? AND subject=? AND body=? ORDER BY received_at LIMIT 1""",
@@ -327,7 +406,7 @@ class OfflineVendorIntake:
     def create_draft(self, actor, *, message_id, expected_revision, scope, recipient, amount_cents, reason):
         message_id,recipient=_id(message_id),_email(recipient)
         scope,reason=_private_review_text(scope,maxlen=1000),_private_review_text(reason)
-        if type(amount_cents) is not int or not 0 <= amount_cents <= 1_000_000_000 or SUSPECT.search(scope):
+        if type(amount_cents) is not int or not 0 <= amount_cents <= 1_000_000_000 or suspicious(scope):
             raise HTTPException(422,"Invalid scope or exact amount.")
         with self.tx() as db:
             self._staff(db,actor,"manager","recommend")

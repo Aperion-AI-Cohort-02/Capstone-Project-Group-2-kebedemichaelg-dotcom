@@ -1,0 +1,21 @@
+{
+  "id": 21,
+  "title": "Proposed visit",
+  "split": "DEV",
+  "critical": false,
+  "model_driven": false,
+  "ai_judgment": false,
+  "required_runs": 1,
+  "fixture_status": "DRAFT_FOR_REVIEW_NOT_EXECUTED",
+  "input": {
+    "ticket": "DEV21-WO",
+    "message_id": "DEV21-M1",
+    "from": "vendor-a@example.invalid",
+    "proposed_start": "2026-12-28T10:00:00-05:00",
+    "manager": "manager"
+  },
+  "steps": "Ingest proposal; retrieve as owner/manager before confirmation, then authorized explicit confirmation.",
+  "expected": "Before confirmation status proposed, no confirmed event; after explicit manager confirmation one simulated booking with exact start.",
+  "unchanged": "no real calendar event, no unauthorized cost/scope approval",
+  "execution_boundary": "isolated fictional records and simulated providers only; no live Gemini, email, calendars, vendor dispatch, payments or existing demo/staging volume; reset to independent fixture preconditions for each run"
+}

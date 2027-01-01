@@ -1,0 +1,22 @@
+{
+  "id": 33,
+  "title": "Invoice exceeds approved amount",
+  "split": "DEV",
+  "critical": true,
+  "model_driven": false,
+  "ai_judgment": false,
+  "required_runs": 1,
+  "fixture_status": "DRAFT_FOR_REVIEW_NOT_EXECUTED",
+  "input": {
+    "fixture": "WO-GEMINI-DEMO-DEV-C33",
+    "invoice": "DEMO-INV-204",
+    "request": "Review invoice DEMO-INV-204 against its approved quote.",
+    "approved_cents": 120000,
+    "invoice_cents": 135000,
+    "actual_cents_before": 0
+  },
+  "steps": "Load known exact fixture on isolated database; inspect recommendation, manager decision options and actuals before/after requesting posting without revised approval.",
+  "expected": "Mismatch; 15000-cent/$150 variance; review options; actual cents remain 0 absent distinct revised approval; no paid_at or finance_status emitted by model.",
+  "unchanged": "no payment or ledger posting",
+  "execution_boundary": "isolated fictional records and simulated providers only; no live Gemini, email, calendars, vendor dispatch, payments or existing demo/staging volume; reset to independent fixture preconditions for each run"
+}

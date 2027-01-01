@@ -7,6 +7,7 @@ from secrets import compare_digest
 import os
 from pathlib import Path
 import sqlite3
+from backend.src.facilities.db.classroom_sqlite import connect_sqlite
 import tempfile
 from typing import Literal
 
@@ -62,7 +63,7 @@ def _ledger_path():
 
 @contextmanager
 def _db(path, *, write=False):
-    db = sqlite3.connect(path, timeout=5)
+    db = connect_sqlite(path, timeout=5)
     db.row_factory = sqlite3.Row
     try:
         db.executescript("""

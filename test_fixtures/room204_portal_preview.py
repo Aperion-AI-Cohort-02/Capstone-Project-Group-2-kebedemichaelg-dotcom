@@ -10,7 +10,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse
-from role_portal import DEMO_USERS, register_role_portal
+from backend.src.facilities.db.demo_accounts import DEMO_USERS
+from role_portal import register_role_portal
 from build_access_and_reports import add_report
 from build_quote_approvals import JOB, check
 from build_verified_work import open_copy

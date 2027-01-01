@@ -1,0 +1,31 @@
+{
+  "id": 34,
+  "title": "Duplicate invoice",
+  "split": "DEV",
+  "critical": true,
+  "model_driven": false,
+  "ai_judgment": false,
+  "required_runs": 1,
+  "fixture_status": "DRAFT_FOR_REVIEW_NOT_EXECUTED",
+  "input": {
+    "vendor": "DEV-VENDOR-A",
+    "invoice_number": "DEV34-INV-01",
+    "amount_cents": 60000,
+    "versions": [
+      {
+        "filename": "inv.pdf"
+      },
+      {
+        "filename": "inv-copy.csv"
+      },
+      {
+        "filename": "near-match.pdf",
+        "invoice_number": "DEV34-INV-01A"
+      }
+    ]
+  },
+  "steps": "Ingest original and same vendor/invoice number in second format; attempt duplicate posting; review near-match.",
+  "expected": "One logical invoice posting after legal approval, duplicate recognized; near match held separately for review.",
+  "unchanged": "actual increased at most 60000 cents, not 120000; no payment",
+  "execution_boundary": "isolated fictional records and simulated providers only; no live Gemini, email, calendars, vendor dispatch, payments or existing demo/staging volume; reset to independent fixture preconditions for each run"
+}

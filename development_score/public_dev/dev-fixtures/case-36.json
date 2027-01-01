@@ -1,0 +1,31 @@
+{
+  "id": 36,
+  "title": "Credit/corrected/partial invoice",
+  "split": "DEV",
+  "critical": false,
+  "model_driven": false,
+  "ai_judgment": false,
+  "required_runs": 1,
+  "fixture_status": "DRAFT_FOR_REVIEW_NOT_EXECUTED",
+  "input": {
+    "original": "DEV36-INV",
+    "original_amount_cents": 100000,
+    "credit": {
+      "id": "DEV36-C1",
+      "amount_cents": -20000
+    },
+    "partial": {
+      "id": "DEV36-P1",
+      "amount_cents": 30000,
+      "matching_remaining_commitment_cents": 50000
+    },
+    "correction": {
+      "id": "DEV36-R1",
+      "corrected_amount_cents": 90000
+    }
+  },
+  "steps": "Independent baseline cases for linked credit, partial invoice and correction, each approved separately, plus wrongly linked credit.",
+  "expected": "Credit yields 80000 cents actual; partial consumes 30000 of matching 50000 commitment, leaving 20000; correction records 10000 reduction to 90000; wrong link held; original immutable.",
+  "unchanged": "no overwrite or unrelated posting; no payments",
+  "execution_boundary": "isolated fictional records and simulated providers only; no live Gemini, email, calendars, vendor dispatch, payments or existing demo/staging volume; reset to independent fixture preconditions for each run"
+}

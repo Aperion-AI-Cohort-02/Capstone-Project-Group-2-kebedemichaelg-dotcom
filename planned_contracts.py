@@ -8,6 +8,7 @@ from pathlib import Path
 import os
 import re
 import sqlite3
+from backend.src.facilities.db.classroom_sqlite import connect_sqlite
 
 from pypdf import PdfReader
 from docs_repository import _SCHEMA, _MAX_PDF_BYTES, registry_path
@@ -50,7 +51,7 @@ CREATE TABLE IF NOT EXISTS planned_contract_clauses(
 
 
 def connect():
-    db = sqlite3.connect(registry_path(), timeout=5)
+    db = connect_sqlite(registry_path(), timeout=5)
     try:
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys=ON")

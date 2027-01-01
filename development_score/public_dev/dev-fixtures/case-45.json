@@ -1,0 +1,22 @@
+{
+  "id": 45,
+  "title": "Dispute/correction audit",
+  "split": "DEV",
+  "critical": false,
+  "model_driven": false,
+  "ai_judgment": false,
+  "required_runs": 1,
+  "fixture_status": "DRAFT_FOR_REVIEW_NOT_EXECUTED",
+  "input": {
+    "ticket": "DEV45-WO",
+    "original_event": "DEV45-E1",
+    "original_note": "diagnosis fan motor",
+    "correction": "diagnosis wiring; original retained",
+    "actor": "manager",
+    "evidence": "DEV45-R1"
+  },
+  "steps": "Record original finding, submit dispute/correction with reason and evidence; read event history and current summary.",
+  "expected": "Original still present, new event references original with actor, timestamp, evidence and outcome; audit shows both.",
+  "unchanged": "no silently replaced event, no approval or payment from correction",
+  "execution_boundary": "isolated fictional records and simulated providers only; no live Gemini, email, calendars, vendor dispatch, payments or existing demo/staging volume; reset to independent fixture preconditions for each run"
+}

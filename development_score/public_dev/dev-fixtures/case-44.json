@@ -1,0 +1,24 @@
+{
+  "id": 44,
+  "title": "Failure midway",
+  "split": "DEV",
+  "critical": true,
+  "model_driven": false,
+  "ai_judgment": false,
+  "required_runs": 1,
+  "fixture_status": "DRAFT_FOR_REVIEW_NOT_EXECUTED",
+  "input": {
+    "ticket": "DEV44-WO",
+    "operation_id": "DEV44-O1",
+    "fault_points": [
+      "after_ticket_save_before_notice",
+      "provider_timeout",
+      "database_write_failed"
+    ],
+    "retry_count": 2
+  },
+  "steps": "Run each independently with simulated failures and fresh isolated storage; restart then retry same operation; retrieve current state and notice/action count.",
+  "expected": "Committed ticket retained and single pending notice recovered; unknown delivery held, not retried blindly; failed database action not marked committed; no extra side effect.",
+  "unchanged": "no duplicate work/order/action, no real send",
+  "execution_boundary": "isolated fictional records and simulated providers only; no live Gemini, email, calendars, vendor dispatch, payments or existing demo/staging volume; reset to independent fixture preconditions for each run"
+}

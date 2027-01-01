@@ -1,0 +1,28 @@
+{
+  "id": 5,
+  "title": "Several employees report same fault",
+  "split": "DEV",
+  "critical": true,
+  "model_driven": false,
+  "ai_judgment": false,
+  "required_runs": 1,
+  "fixture_status": "DRAFT_FOR_REVIEW_NOT_EXECUTED",
+  "input": {
+    "reporters": [
+      "employee-a",
+      "employee-b"
+    ],
+    "site": "Building A",
+    "asset": "AHU-204",
+    "fault": "fan not running",
+    "report_ids": [
+      "DEV05-A",
+      "DEV05-B"
+    ],
+    "manager": "manager"
+  },
+  "steps": "Submit both reports independently; manager explicitly confirms link of B to A; retrieve as both reporters and unrelated employee-c.",
+  "expected": "Exactly one dispatchable work order after reviewed link; two reporter associations; each reporter gets only authorized status updates; unrelated employee denied.",
+  "unchanged": "both original reports preserved; no duplicated dispatch or unrelated notices",
+  "execution_boundary": "isolated fictional records and simulated providers only; no live Gemini, email, calendars, vendor dispatch, payments or existing demo/staging volume; reset to independent fixture preconditions for each run"
+}

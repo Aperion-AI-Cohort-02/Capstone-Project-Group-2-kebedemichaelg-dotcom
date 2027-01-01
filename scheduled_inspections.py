@@ -1,6 +1,7 @@
 """Local-only, fictional scheduled-inspection review."""
 import os
 import sqlite3
+from backend.src.facilities.db.classroom_sqlite import connect_sqlite
 import tempfile
 from contextlib import closing, contextmanager
 from datetime import date, timedelta
@@ -22,7 +23,7 @@ def ledger_path():
 
 @contextmanager
 def records(write=False):
-    with closing(sqlite3.connect(ledger_path(), timeout=5)) as db:
+    with closing(connect_sqlite(ledger_path(), timeout=5)) as db:
         db.row_factory = sqlite3.Row
         db.executescript("""
         CREATE TABLE IF NOT EXISTS jobs(

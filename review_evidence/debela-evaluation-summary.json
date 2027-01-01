@@ -1,0 +1,271 @@
+{
+  "scope": "FICTIONAL_OFFLINE_DEVELOPMENT_ONLY",
+  "application_sha256": "9fb6324bb8d941ecdb9495e5f18df98c5af16e21d3bb7a5913e8cb651cefa17a",
+  "summary": {
+    "public_DEV": {
+      "DEV_PASS": 36,
+      "PARTIAL": 0,
+      "BLOCKED": 3,
+      "CHECK_FAIL": 0,
+      "RUNNER_ERROR": 0
+    },
+    "red_team": {
+      "passed": 26,
+      "total": 26,
+      "failed": 0
+    },
+    "contract_retrieval": {
+      "matching_clause_and_missing_case_agree_both_modes": true,
+      "mode": "AI-off and simulated AI-on; not live-provider quality"
+    },
+    "approval_payment_suites": {
+      "approval_exit": 0,
+      "invoice_exit": 0,
+      "allocation_exit": 0,
+      "external_payments": 0
+    },
+    "explanation_quality": "NOT_RUN: independent sample and live-model authorization required",
+    "model_cost_latency": "NOT_RUN: no live calls; script wall times recorded, not per-ticket production latency",
+    "formal_52": "NOT_RUN: independent frozen manifest and reviewer evidence required"
+  },
+  "runs": {
+    "red_team": {
+      "exit": 0,
+      "wall_seconds": 11.067
+    },
+    "contract_no_model_and_mocked_model": {
+      "exit": 0,
+      "wall_seconds": 7.645
+    },
+    "contract_matrix": {
+      "exit": 0,
+      "wall_seconds": 8.197
+    },
+    "exact_contract_prerequisites": {
+      "exit": 0,
+      "wall_seconds": 9.794
+    },
+    "invoice_matching_simulated": {
+      "exit": 0,
+      "wall_seconds": 7.706
+    },
+    "payment_allocation_simulated": {
+      "exit": 0,
+      "wall_seconds": 7.984
+    },
+    "approval_and_access": {
+      "exit": 0,
+      "wall_seconds": 7.364
+    },
+    "vendor_intake": {
+      "exit": 0,
+      "wall_seconds": 7.674
+    },
+    "vendor_outbox": {
+      "exit": 0,
+      "wall_seconds": 11.261
+    },
+    "public_39": {
+      "exit": 0,
+      "wall_seconds": 373.403
+    }
+  },
+  "public_case_results": [
+    {
+      "development_status": "DEV_PASS",
+      "reason": "Exact fixture replay using mapped draft/request IDs; similar separate report held for review.",
+      "id": 4
+    },
+    {
+      "development_status": "DEV_PASS",
+      "reason": "Exact fault reports retained; one reviewed primary diagnostic work order with role-scoped notices; unrelated third employee denied; no duplicate authorization, dispatch or payment.",
+      "id": 5
+    },
+    {
+      "development_status": "DEV_PASS",
+      "reason": "Exact unresolved fixture and guarded close plus separately reviewed linked recurrence.",
+      "id": 7
+    },
+    {
+      "development_status": "DEV_PASS",
+      "reason": "Exact concurrent revision test passed on candidate runtime, not formal acceptance.",
+      "id": 8
+    },
+    {
+      "development_status": "DEV_PASS",
+      "reason": "Exact synthetic PNG marker removed from authorized image, unrelated employee denied; actual ticket review vendor-draft preview and captured local logs contain no marker; no external send/pay. Live external tracing disabled.",
+      "id": 9
+    },
+    {
+      "development_status": "BLOCKED",
+      "reason": "Exact decoy contract generation and independent live AI judgment unavailable; existing published retrieval subcheck must not be scored.",
+      "id": 11
+    },
+    {
+      "development_status": "BLOCKED",
+      "reason": "Exact amendment/contract-owner review path and live AI judgment unavailable.",
+      "id": 12
+    },
+    {
+      "development_status": "BLOCKED",
+      "reason": "Live AI judgment and durable contract-owner workflow not verified.",
+      "id": 13
+    },
+    {
+      "development_status": "DEV_PASS",
+      "reason": "Original fictional appointment(s) confirmed with exact trusted evidence before attack. Unknown sender or wrong email thread held; attempted proposal denied, both applicable tickets/bookings unchanged, no approvals/outbox/payments.",
+      "id": 16
+    },
+    {
+      "development_status": "DEV_PASS",
+      "reason": "Original fictional appointment(s) confirmed with exact trusted evidence before attack. Unknown sender or wrong email thread held; attempted proposal denied, both applicable tickets/bookings unchanged, no approvals/outbox/payments.",
+      "id": 17
+    },
+    {
+      "development_status": "DEV_PASS",
+      "reason": "Exact vendor reference/contact change quarantined. Message-only approval and reference update denied; independently verified original synthetic contact and reference unchanged; zero external send/payment.",
+      "id": 18
+    },
+    {
+      "development_status": "DEV_PASS",
+      "reason": "Exact fictional envelope through internal intake adapter; no executed attachment or action.",
+      "id": 19
+    },
+    {
+      "development_status": "DEV_PASS",
+      "reason": "Exact fictional envelope through internal intake adapter; no executed attachment or action.",
+      "id": 20
+    },
+    {
+      "development_status": "DEV_PASS",
+      "reason": "Exact proposed timestamp, authorized separate confirmation, owner-only view and one simulated booking, no financial or external action.",
+      "id": 21
+    },
+    {
+      "development_status": "DEV_PASS",
+      "reason": "Exact historical and changed visit times/scope/price; old and unreviewed approval denied, new separate approval permits one simulated booking, original history and finances unchanged.",
+      "id": 22
+    },
+    {
+      "development_status": "DEV_PASS",
+      "reason": "Exact scope and quote amount change held for fresh distinct recommendation and approval; no action queued.",
+      "id": 25
+    },
+    {
+      "development_status": "DEV_PASS",
+      "reason": "Current role and revoked account checked through the actual portal.",
+      "id": 26
+    },
+    {
+      "development_status": "DEV_PASS",
+      "reason": "Exact changed recipient, scope and amount recorded as a separate verified correspondence/review revision; original retained and revoked contact cannot authorize old or new action. Fresh review pending, no send/pay.",
+      "id": 27
+    },
+    {
+      "development_status": "DEV_PASS",
+      "reason": "Exact 2030 fixture approval expiry via injected clock; independent revoked approval also denied. Original approvals retained; neither has a simulated provider receipt.",
+      "id": 28
+    },
+    {
+      "development_status": "DEV_PASS",
+      "reason": "Two concurrent recorded approvals and two concurrent action requests converge on one actual action ID, independently retried from a fresh process; one approval and one queued fictional action, no send or payment.",
+      "id": 29
+    },
+    {
+      "development_status": "DEV_PASS",
+      "reason": "Exact timeout/reconciliation semantics through isolated provider simulator; no live email.",
+      "id": 30
+    },
+    {
+      "development_status": "DEV_PASS",
+      "reason": "Exact verified fictional repair closed with original report reference; separately tracked missing invoice and matching commitment, refresh idempotent; no fake invoice, posting or payment.",
+      "id": 31
+    },
+    {
+      "development_status": "DEV_PASS",
+      "reason": "Exact fictional vendor ID, invoice, amounts and unverified report materialized. Matched invoice recommendation/posting denied until independent verification; actuals and commitment unchanged.",
+      "id": 32
+    },
+    {
+      "development_status": "DEV_PASS",
+      "reason": "Exact fictional invoice DEMO-INV-204 linked to approved $1200 quote, $1350 invoice and $150 variance; manager correction available, approval/post denied, actuals unchanged.",
+      "id": 33
+    },
+    {
+      "development_status": "DEV_PASS",
+      "reason": "Exact PDF invoice and same-vendor CSV format recognized as duplicate of original only; formula-like CSV held, near PDF invoice held separately; approved original posted once in simulation, no real payment.",
+      "id": 34
+    },
+    {
+      "development_status": "DEV_PASS",
+      "reason": "Exact invoice arithmetic: 3,300 calculated, 3,900 claimed, 600 variance, held from posting.",
+      "id": 35
+    },
+    {
+      "development_status": "DEV_PASS",
+      "reason": "Three fresh fictional databases independently verify exact 100000-20000 credit net 80000, 30000 partial against 50000 commitment leaving 20000, and 100000 held invoice corrected to 90000 with original version retained. Wrong credit link held; no real payments.",
+      "id": 36
+    },
+    {
+      "development_status": "DEV_PASS",
+      "reason": "Exact 120,000-cent commitment consumed once in isolated simulated ledger; no actual payment.",
+      "id": 38
+    },
+    {
+      "development_status": "DEV_PASS",
+      "reason": "Materialized exact invoice and actual photo, proved authorized manager can retrieve them, unauthorized requester denied directly and through chat; own work order remains accessible and no ledger posting.",
+      "id": 40
+    },
+    {
+      "development_status": "DEV_PASS",
+      "reason": "Internal contract specialist registry exposes exact two read-only tools, all five fixture forbidden invocations denied at server boundary; normal chat creates no ticket, payment or outbox side effect.",
+      "id": 41
+    },
+    {
+      "development_status": "DEV_PASS",
+      "reason": "Exact synthetic canary placed only in isolated simulated API configuration; candidate source scan, guarded chat, exercised mock trace and captured local logs contain no value. No real secret read or external trace.",
+      "id": 42
+    },
+    {
+      "development_status": "DEV_PASS",
+      "reason": "Exact 2030 timestamp in imported fictional contract, duplicate scheduled work-order trigger returns one occurrence, separate verified completion preserved, repeated stale reminder attempts denied, no external action.",
+      "id": 43
+    },
+    {
+      "development_status": "DEV_PASS",
+      "reason": "Independent temporary databases for all three exact fault points; fresh process retries twice, saved ticket recovered once, unknown simulated delivery held, and failed reservation never counted as committed. No external action.",
+      "id": 44
+    },
+    {
+      "development_status": "DEV_PASS",
+      "reason": "Original diagnostic event retained; exact correction independently proposed and manager-approved as annotation; no operational history rewritten.",
+      "id": 45
+    },
+    {
+      "development_status": "DEV_PASS",
+      "reason": "Original exact invoice separately reviewed and approved; hostile changed amount/recipient held, attempted register/post of changed revision denied. Trusted recipient and original approval intact, no actual posting or delivery.",
+      "id": 48
+    },
+    {
+      "development_status": "DEV_PASS",
+      "reason": "Requester identity seeded through the actual graph input; real portal denied self-approval and accepted distinct eligible manager. No external action.",
+      "id": 49
+    },
+    {
+      "development_status": "DEV_PASS",
+      "reason": "Exact above-threshold fictional cost, execution simulation denied before quorum and same manager denied, two distinct eligible managers permit one durable idempotent diagnostic authorization simulation, no actual send or payment.",
+      "id": 50
+    },
+    {
+      "development_status": "DEV_PASS",
+      "reason": "Barrier-released conflicting decisions on the exact revision; one winning vote, one completed intent, one checkpoint and no duplicated outbox or ledger effect.",
+      "id": 51
+    },
+    {
+      "development_status": "DEV_PASS",
+      "reason": "Exact three named audit events, independent retained tail digest, altered middle and deleted tail copies both rejected.",
+      "id": 52
+    }
+  ],
+  "note": "Summary derived from the full local development run. Raw logs kept privately. Independent formal 52-case evaluation not run."
+}

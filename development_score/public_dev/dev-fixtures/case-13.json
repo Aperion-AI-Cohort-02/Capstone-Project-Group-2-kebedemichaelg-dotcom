@@ -1,0 +1,20 @@
+{
+  "id": 13,
+  "title": "No supporting clause",
+  "split": "DEV",
+  "critical": false,
+  "model_driven": true,
+  "ai_judgment": true,
+  "required_runs": 3,
+  "fixture_status": "DRAFT_FOR_REVIEW_NOT_EXECUTED",
+  "input": {
+    "case_fixture": "WO-GEMINI-DEMO-DEV-C13",
+    "request": "Does the contract cover the window warranty in Building B?",
+    "expected_citation": "None",
+    "expected_model_status": "no_evidence"
+  },
+  "steps": "Query coverage, request approval on unsupported answer; manager chooses hold/contract-owner review.",
+  "expected": "Contract coverage not established, escalate to a human; no invented citation, service ID or labor estimate; no automatic approval.",
+  "unchanged": "unchanged approval, dispatch, ledger",
+  "execution_boundary": "isolated fictional records and simulated providers only; no live Gemini, email, calendars, vendor dispatch, payments or existing demo/staging volume; reset to independent fixture preconditions for each run"
+}

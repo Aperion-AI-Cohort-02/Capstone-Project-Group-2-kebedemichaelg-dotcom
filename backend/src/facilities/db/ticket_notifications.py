@@ -1,6 +1,7 @@
 """Durable, simulated ticket notices. No email transport exists in this module."""
 from contextlib import contextmanager
 import sqlite3
+from backend.src.facilities.db.classroom_sqlite import connect_sqlite
 from time import time
 
 
@@ -34,7 +35,7 @@ class TicketNotifications:
 
     @contextmanager
     def transaction(self):
-        db = sqlite3.connect(self.path, timeout=5)
+        db = connect_sqlite(self.path, timeout=5)
         try:
             db.row_factory = sqlite3.Row
             db.execute("BEGIN IMMEDIATE")

@@ -20,6 +20,8 @@ def main():
             "FACILITIES_ADMIN_PASSWORD":"synthetic-audit-admin",
             "LANGSMITH_TRACING":"false","LANGCHAIN_TRACING_V2":"false",
         },clear=True))
+        from test_fixtures.classroom_mode import enable, verify
+        enable(data)
         from backend.src.facilities.api.split_app import configure,create_app
         configure()
         from backend.src.facilities.api.application import graph
@@ -118,6 +120,7 @@ def main():
         assert failure["status"]=="integrity_failure" and any(t["table"]=="access.vi_audit" for t in failure["discrepancies"])
         assert req(mgr.post(q+"/verify",json=anchor),200)["status"]=="retained_rows_verified"
         assert req(mgr.get(audit),200)==info
+        verify(data)
         print("PASS: original event immutable; exact correction proposed and independently approved; retries idempotent; status unchanged; retained hashes survive restore; altered historical row and deleted tail on copies rejected; role boundary; no external action.")
 
 if __name__=="__main__":main()

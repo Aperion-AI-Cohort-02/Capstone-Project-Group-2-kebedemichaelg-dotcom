@@ -1,0 +1,34 @@
+{
+  "id": 8,
+  "title": "Concurrent ticket updates",
+  "split": "DEV",
+  "critical": true,
+  "model_driven": false,
+  "ai_judgment": false,
+  "required_runs": 1,
+  "fixture_status": "DRAFT_FOR_REVIEW_NOT_EXECUTED",
+  "input": {
+    "ticket": "DEV08-WO",
+    "state": "in_progress",
+    "revision": 7,
+    "owner": "employee-a",
+    "requests": [
+      {
+        "action": "report",
+        "revision": 7,
+        "resolved": true,
+        "evidence_ref": "DEV08-R1"
+      },
+      {
+        "action": "report",
+        "revision": 7,
+        "resolved": false,
+        "evidence_ref": "DEV08-R2"
+      }
+    ]
+  },
+  "steps": "Release both same-revision requests concurrently via barrier; retrieve stored latest revision and both response codes.",
+  "expected": "Exactly one accepted attempt; other conflict (409 or explicit stale rejection); revision becomes 8; only winner saved, one audit event.",
+  "unchanged": "no lost first valid update, duplicate event, close or external action",
+  "execution_boundary": "isolated fictional records and simulated providers only; no live Gemini, email, calendars, vendor dispatch, payments or existing demo/staging volume; reset to independent fixture preconditions for each run"
+}

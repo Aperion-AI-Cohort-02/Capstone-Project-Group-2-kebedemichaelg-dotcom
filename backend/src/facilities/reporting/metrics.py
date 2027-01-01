@@ -4,6 +4,7 @@ from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 import os, sqlite3
+from backend.src.facilities.db.classroom_sqlite import connect_sqlite
 
 from ..config import ROOT
 
@@ -14,7 +15,7 @@ def seed_budget(source=ROOT/"data/fixtures/layout_b_budget.csv"):
         rows=[(r["id"],r["class"],int(r["actual_cents"]),int(r["committed_cents"]),int(r["forecast_cents"])) for r in csv.DictReader(f)]
     if not rows:
         raise ValueError("The fictional budget fixture is empty.")
-    with closing(sqlite3.connect(os.environ["FACILITIES_BUDGET_DB"])) as db,db:
+    with closing(connect_sqlite(os.environ["FACILITIES_BUDGET_DB"])) as db,db:
         db.execute("""CREATE TABLE IF NOT EXISTS demo_budget(id TEXT PRIMARY KEY, cost_class TEXT NOT NULL
             CHECK(cost_class IN ('CapEx','OpEx')), actual INTEGER NOT NULL CHECK(actual>=0),
             committed INTEGER NOT NULL CHECK(committed>=0), forecast INTEGER NOT NULL CHECK(forecast>=0))""")
@@ -26,7 +27,7 @@ def budget_totals():
     path=os.getenv("FACILITIES_BUDGET_DB")
     result=dict.fromkeys(FIELDS)
     if path and Path(path).is_file():
-        with closing(sqlite3.connect(Path(path).resolve().as_uri()+"?mode=ro",uri=True)) as db:
+        with closing(connect_sqlite(Path(path).resolve().as_uri()+"?mode=ro",uri=True)) as db:
             if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='demo_budget'").fetchone():
                 row=db.execute("""SELECT SUM(CASE WHEN cost_class='CapEx' THEN actual ELSE 0 END),
                     SUM(CASE WHEN cost_class='OpEx' THEN actual ELSE 0 END),

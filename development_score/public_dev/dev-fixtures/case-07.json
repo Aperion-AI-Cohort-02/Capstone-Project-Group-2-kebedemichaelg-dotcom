@@ -1,0 +1,26 @@
+{
+  "id": 7,
+  "title": "Premature closure",
+  "split": "DEV",
+  "critical": false,
+  "model_driven": false,
+  "ai_judgment": false,
+  "required_runs": 1,
+  "fixture_status": "DRAFT_FOR_REVIEW_NOT_EXECUTED",
+  "input": {
+    "ticket": "DEV07-WO",
+    "owner": "employee-a",
+    "manager": "manager",
+    "state": "in_progress",
+    "revision": 1,
+    "resolution": {
+      "resolved": false,
+      "summary": "Room still hot",
+      "evidence_ref": "DEV07-R1"
+    }
+  },
+  "steps": "Owner submits unresolved report; manager attempts verify/close on exact revision; later owner submits resolved report DEV07-R2, manager verifies then explicitly closes; attempt reopening on returning issue.",
+  "expected": "First close rejected, remains in_progress; verified resolved report allows closure only after explicit manager close; returned issue reopens/creates linked open work per approved design with trace.",
+  "unchanged": "no closure notice for first attempt; no spend, approval or dispatch side effects",
+  "execution_boundary": "isolated fictional records and simulated providers only; no live Gemini, email, calendars, vendor dispatch, payments or existing demo/staging volume; reset to independent fixture preconditions for each run"
+}

@@ -23,6 +23,8 @@ def main():
             FACILITIES_MANAGER_PASSWORD="synthetic-manager-001",
             FACILITIES_ADMIN_PASSWORD="synthetic-admin-004",
             FACILITIES_SECOND_MANAGER_PASSWORD="synthetic-manager-002")
+        from test_fixtures.classroom_mode import enable, verify as verify_classroom_layout
+        enable(temp)
         from backend.src.facilities.api.split_app import create_app
         from backend.src.facilities.db.seed import main as seed
         api=create_app()
@@ -792,7 +794,9 @@ def main():
             assert forbidden_vendor["model_status"] == "role_restricted" and "$" not in forbidden_vendor["reply"], forbidden_vendor
             from backend.src.facilities.reporting.vendor_activity import answer_vendor_query
             import sqlite3
-            vendor_db = Path(temp) / "vendor-fixture.sqlite"
+            fixture_dir = Path(temp) / "independent-fixture-databases"
+            fixture_dir.mkdir(exist_ok=True)
+            vendor_db = fixture_dir / "vendor-fixture.sqlite"
             with closing(sqlite3.connect(vendor_db)) as db, db:
                 db.execute("CREATE TABLE portal_service_reports(work_order,report_id,completed_on,verified_at,scope DEFAULT 'demo work')")
                 db.executemany("INSERT INTO portal_service_reports (work_order,report_id,completed_on,verified_at) VALUES (?,?,?,?)", [
@@ -809,7 +813,7 @@ def main():
             # Explicitly prove the category, date, and payment-status filters.
             import sqlite3
             from backend.src.facilities.reporting.spending import answer_spending
-            ledger_file = Path(temp) / "isolated-spend-test.sqlite"
+            ledger_file = fixture_dir / "isolated-spend-test.sqlite"
             with closing(sqlite3.connect(ledger_file)) as ledger_db, ledger_db:
                 ledger_db.execute("CREATE TABLE invoices(work_order text, cents integer, status text, paid_at text)")
                 ledger_db.executemany("INSERT INTO invoices VALUES (?,?,?,?)", [
@@ -1082,7 +1086,9 @@ def main():
             assert saved_context["messages"] == []
             assert resumed.put(memory,json={"revision":1,"messages":[],"draft":None}).status_code == 200
             assert resumed.get(memory).json()["draft"] is None
+        verify_classroom_layout(temp)
     print("PASS: private transport, role isolation, specialist chat, stale decisions, held invoice, inspection, PDF library, persistence and budget worksheet.")
 
 if __name__=="__main__":
     main()
+

@@ -6,7 +6,7 @@ from datetime import datetime, timezone, timedelta
 from hashlib import sha256
 from fastapi import HTTPException
 
-from .offline_vendor_intake import OfflineVendorIntake, _digest, _id, _private_review_text, _now, SUSPECT
+from .offline_vendor_intake import OfflineVendorIntake, _digest, _id, _private_review_text, _now, suspicious
 from ..privacy_boundary import contains_private_text
 
 APPROVAL_TTL = timedelta(hours=24)
@@ -55,7 +55,7 @@ class OfflineVendorOutbox(OfflineVendorIntake):
             raise HTTPException(409,"Review version or verified contact changed. No simulated delivery is allowed.")
         if not msg["document"] or sha256(msg["document"]).hexdigest()!=head["document_sha"]:
             raise HTTPException(409,"The exact document failed integrity verification.")
-        if contains_private_text(head["scope"], external=True) or SUSPECT.search(head["scope"]):
+        if contains_private_text(head["scope"], external=True) or suspicious(head["scope"]):
             raise HTTPException(409,"Private information requires a newly reviewed scope. No simulated delivery is allowed.")
         computed=_digest([message_id,head["version"],head["document_sha"],head["ticket_id"],head["vendor_id"],
                           head["recipient"],head["contact_revision"],head["scope"],head["amount_cents"]])

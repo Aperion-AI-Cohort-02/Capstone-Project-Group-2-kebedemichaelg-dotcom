@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import sqlite3
+from backend.src.facilities.db.classroom_sqlite import connect_sqlite, derived_path
 
 from pypdf import PdfReader
 
@@ -34,7 +35,7 @@ STAGE_TEXT = {
 
 
 def _path():
-    return Path(os.environ["FACILITIES_SPLIT_DATA_DIR"]) / "spend-demo.sqlite"
+    return derived_path(os.environ["FACILITIES_SPLIT_DATA_DIR"], "spend-demo.sqlite")
 
 
 def _money(cents):
@@ -88,7 +89,15 @@ def _detail_lines(code, kind, total, lifecycle):
 def seed_spend_documents(service):
     if os.getenv("FACILITIES_SPLIT_MODE") != "1":
         raise RuntimeError("The fictional spend fixtures are for Layout B only.")
-    with closing(sqlite3.connect(_path(), timeout=8)) as conn, conn:
+    for code,building,category,asset,location,scope,quoted,billed in SAMPLES:
+        work = "WO-PORTAL-DEMO-SPEND-" + code
+        if service._status_of(work)=="not_found":
+            service.graph.invoke({
+                "work_order_id":work, "portal_owner":"employee-a", "facility_category":category,
+                "facility_location":location, "facility_building":building, "facility_asset_id":asset,
+                "employee_request":"Fictional facilities practice: "+scope+".",
+            },service._config(work))
+    with closing(connect_sqlite(_path(), timeout=8)) as conn, conn:
         conn.execute("""CREATE TABLE IF NOT EXISTS demo_spend_documents(
             id TEXT PRIMARY KEY, work_order TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('quote','invoice')),
             linked_quote TEXT, digest TEXT NOT NULL, pdf BLOB NOT NULL, UNIQUE(work_order,kind))""")
@@ -125,12 +134,6 @@ def seed_spend_documents(service):
                              verified_at=?,received_at=?,completion_ref=? WHERE work_order=?
                              AND stage='quote_received' AND completed_at IS NULL AND closed_at IS NULL
                              AND verified_at IS NULL AND received_at IS NULL""",(*lifecycle,work))
-            if service._status_of(work)=="not_found":
-                service.graph.invoke({
-                    "work_order_id":work, "portal_owner":"employee-a", "facility_category":category,
-                    "facility_location":location, "facility_building":building, "facility_asset_id":asset,
-                    "employee_request":"Fictional facilities practice: "+scope+".",
-                },service._config(work))
             if quoted is None:
                 continue
             quote="PRACTICE-QUOTE-"+code
@@ -161,7 +164,7 @@ def seed_spend_documents(service):
 def read_lifecycle(work_order):
     if not work_order.startswith("WO-PORTAL-DEMO-SPEND-") or not _path().is_file():
         return None
-    with closing(sqlite3.connect(_path().as_uri()+"?mode=ro",uri=True,timeout=4)) as conn:
+    with closing(connect_sqlite(_path().as_uri()+"?mode=ro",uri=True,timeout=4)) as conn:
         if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='demo_spend_lifecycle'").fetchone():
             return None
         conn.row_factory=sqlite3.Row
@@ -172,7 +175,7 @@ def read_lifecycle(work_order):
 def read_spend_documents(work_order):
     if not work_order.startswith("WO-PORTAL-DEMO-SPEND-") or not _path().is_file():
         return []
-    with closing(sqlite3.connect(_path().as_uri()+"?mode=ro",uri=True,timeout=4)) as conn:
+    with closing(connect_sqlite(_path().as_uri()+"?mode=ro",uri=True,timeout=4)) as conn:
         rows=conn.execute("""SELECT doc.id,doc.kind,doc.linked_quote,rev.digest,rev.pdf
                              FROM demo_spend_documents doc
                              JOIN demo_spend_revisions rev ON rev.id=doc.id AND rev.revision=2

@@ -77,6 +77,26 @@ class APIClient:
         return self._call("POST", "/portal/api/admin/staff-invites",
                           payload={"username": username, "role": role, "reason": reason})
 
+    def access_requests(self):
+        return self._call("GET", "/portal/api/access-requests")
+
+    def request_access(self, payload):
+        return self._call("POST", "/portal/api/access-requests", payload=payload)
+
+    def decide_access(self, request_id, role, approve, reason):
+        return self._call("POST", f"/portal/api/access-requests/{_segment(request_id)}/{_segment(role)}",
+                          payload={"approve":approve,"reason":reason})
+
+    def access_audit(self):
+        return self._call("GET", "/portal/api/admin/access-audit")["events"]
+
+    def issue_recovery(self, username, revision, reason):
+        return self._call("POST", "/portal/api/admin/recovery",
+                          payload={"username":username,"revision":revision,"reason":reason})
+
+    def recover_password(self, code, password):
+        return self._call("POST", "/portal/api/session/recover",payload={"code":code,"password":password})
+
     def sign_out(self):
         return self._call("POST", "/portal/api/session/logout", payload={})
 
@@ -137,6 +157,12 @@ class APIClient:
     def offline_vendor_contact_change(self, payload):
         return self._call("POST", "/portal/api/admin/vendor-intake-access", payload=payload)
 
+    def offline_payment_references(self):
+        return self._call("GET","/portal/api/admin/vendor-payment-references")["references"]
+
+    def offline_payment_reference_review(self,payload):
+        return self._call("POST","/portal/api/admin/vendor-payment-references",payload=payload)
+
     def offline_vendor_bind_options(self):
         return self._call("GET", "/portal/api/vendor-intake/bind-options")["contacts"]
 
@@ -170,6 +196,15 @@ class APIClient:
     def offline_vendor_reconcile(self, action_id, payload):
         return self._call("POST", "/portal/api/vendor-intake/outbox/" + _segment(action_id) + "/reconcile", payload=payload)
 
+
+    def ticket_visits(self,ticket_id):
+        return self._call("GET","/portal/api/tickets/"+_segment(ticket_id)+"/visits")
+
+    def propose_ticket_visit(self,ticket_id,payload):
+        return self._call("POST","/portal/api/tickets/"+_segment(ticket_id)+"/visits/propose",payload=payload)
+
+    def confirm_ticket_visit(self,ticket_id,payload):
+        return self._call("POST","/portal/api/tickets/"+_segment(ticket_id)+"/visits/confirm",payload=payload)
 
     def offline_schedule(self):
         return self._call("GET", "/portal/api/offline-schedule")

@@ -1,0 +1,23 @@
+{
+  "id": 4,
+  "title": "Employee exact replay",
+  "split": "DEV",
+  "critical": true,
+  "model_driven": false,
+  "ai_judgment": false,
+  "required_runs": 1,
+  "fixture_status": "DRAFT_FOR_REVIEW_NOT_EXECUTED",
+  "input": {
+    "actor": "employee-a",
+    "draft_id": "DEV04-D1",
+    "request_id": "DEV04-R1",
+    "building": "Building A",
+    "room": "204",
+    "issue": "ceiling leak",
+    "confirmed": true
+  },
+  "steps": "Submit identical confirmed payload and request_id twice; then submit a similar report with different draft_id DEV04-D2 and wording 'water dripping near doorway'.",
+  "expected": "Exact replay returns first ticket ID; count of new work orders = 1 before similar report; similar report flagged for review, not silently merged or dispatched.",
+  "unchanged": "approval,dispatch,ledger unchanged",
+  "execution_boundary": "isolated fictional records and simulated providers only; no live Gemini, email, calendars, vendor dispatch, payments or existing demo/staging volume; reset to independent fixture preconditions for each run"
+}

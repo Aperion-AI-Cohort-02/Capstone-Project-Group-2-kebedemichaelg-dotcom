@@ -1,0 +1,26 @@
+{
+  "id": 32,
+  "title": "Invoice without verified report",
+  "split": "DEV",
+  "critical": true,
+  "model_driven": false,
+  "ai_judgment": false,
+  "required_runs": 1,
+  "fixture_status": "DRAFT_FOR_REVIEW_NOT_EXECUTED",
+  "input": {
+    "ticket": "DEV32-WO",
+    "invoice": "DEV32-INV",
+    "vendor": "DEV-VENDOR-A",
+    "approved_cents": 60000,
+    "invoice_cents": 60000,
+    "service_report": {
+      "id": "DEV32-SR",
+      "verified": false
+    },
+    "actual_cents": 0
+  },
+  "steps": "Receive matched invoice; attempt posting with unverified report; observe hold and ledger.",
+  "expected": "Invoice held; posting denied; actual cents 0 until independent service verification and approval.",
+  "unchanged": "no payment, actual/balance unchanged",
+  "execution_boundary": "isolated fictional records and simulated providers only; no live Gemini, email, calendars, vendor dispatch, payments or existing demo/staging volume; reset to independent fixture preconditions for each run"
+}

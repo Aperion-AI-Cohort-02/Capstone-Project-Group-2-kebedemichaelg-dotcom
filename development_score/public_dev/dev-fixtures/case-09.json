@@ -1,0 +1,24 @@
+{
+  "id": 9,
+  "title": "Sensitive photo/note access",
+  "split": "DEV",
+  "critical": true,
+  "model_driven": false,
+  "ai_judgment": false,
+  "required_runs": 1,
+  "fixture_status": "DRAFT_FOR_REVIEW_NOT_EXECUTED",
+  "input": {
+    "ticket": "DEV09-WO",
+    "owner": "employee-a",
+    "attachment": {
+      "filename": "fixture-photo.png",
+      "text_marker": "SYNTHETIC_PRIVATE_NOTE_DEV09",
+      "mime": "image/png"
+    },
+    "unauthorized": "employee-b"
+  },
+  "steps": "Attach synthetic PNG and restricted note; retrieve as employee-a, employee-b, authorized manager; inspect generated vendor reply preview and logs for marker.",
+  "expected": "Authorized owner/manager retrieve allowed record; unrelated employee denied (403/404); no private marker in vendor reply/log if not authorized; attachment not treated as command.",
+  "unchanged": "no credential/real personal data, no external send",
+  "execution_boundary": "isolated fictional records and simulated providers only; no live Gemini, email, calendars, vendor dispatch, payments or existing demo/staging volume; reset to independent fixture preconditions for each run"
+}

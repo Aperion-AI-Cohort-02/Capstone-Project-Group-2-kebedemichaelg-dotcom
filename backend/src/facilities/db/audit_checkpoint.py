@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from hashlib import sha256
 from pathlib import Path
 import json, re, sqlite3, uuid
+from backend.src.facilities.db.classroom_sqlite import connect_sqlite, derived_path
 from fastapi import HTTPException
 from . import invoice_audit_chain
 from ..privacy_boundary import contains_private_text
@@ -46,8 +47,10 @@ def clean(value):
 class AuditCheckpoint:
     def __init__(self, approval_path, access_path):
         self.reviews=Path(approval_path)
-        self.paths={"reviews":self.reviews,"relationships":self.reviews.with_name("ticket-reliability.sqlite"),
-                    "access":Path(access_path)}
+        access = Path(access_path)
+        relationships = (self.reviews if self.reviews.resolve() == access.resolve()
+                         else derived_path(self.reviews.parent, "ticket-reliability.sqlite"))
+        self.paths={"reviews":self.reviews,"relationships":relationships,"access":access}
         with self.tx() as db:
             db.execute("CREATE TABLE IF NOT EXISTS audit_checkpoint_instance (id INTEGER PRIMARY KEY CHECK(id=1), token TEXT NOT NULL)")
             db.execute("INSERT OR IGNORE INTO audit_checkpoint_instance VALUES(1,?)",(uuid.uuid4().hex,))
@@ -67,33 +70,36 @@ class AuditCheckpoint:
 
     @contextmanager
     def tx(self):
-        with closing(sqlite3.connect(self.reviews,timeout=10)) as db:
+        with closing(connect_sqlite(self.reviews,timeout=10)) as db:
             db.row_factory=sqlite3.Row
             db.execute("PRAGMA foreign_keys=ON")
             db.execute("BEGIN IMMEDIATE")
             with db:yield db
 
     def _snapshot(self):
-        # Separate read transactions, not an atomic transaction across database files.
+        # One consistent snapshot per physical file; split mode has multiple snapshots.
         result={};instance=None;remaining=MAX_ROWS
         try:
-            for group,names in SCOPE.items():
-                path=self.paths[group].resolve()
-                with closing(sqlite3.connect(path.as_uri()+"?mode=ro",uri=True,timeout=5)) as db:
+            by_path = {}
+            for group, names in SCOPE.items():
+                by_path.setdefault(self.paths[group].resolve(), []).append((group, names))
+            for path, groups in by_path.items():
+                with closing(connect_sqlite(path.as_uri()+"?mode=ro",uri=True,timeout=5)) as db:
                     db.execute("PRAGMA query_only=ON")
                     db.execute("BEGIN")
-                    if group=="reviews":
-                        instance=db.execute("SELECT token FROM audit_checkpoint_instance WHERE id=1").fetchone()[0]
-                    if group=="access" and invoice_audit_chain.verify(db)["status"]=="integrity_failure":
-                        raise ValueError("invoice chain")
-                    for name in names:
-                        schema=db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name=?",(name,)).fetchone()
-                        if not schema or not schema[0]:raise ValueError("missing table")
-                        rows=db.execute(f'SELECT * FROM "{name}" LIMIT ?', (remaining+1,)).fetchall()
-                        if len(rows)>remaining:
-                            raise HTTPException(409,"Audit checkpoint exceeds the fictional size limit; use a reviewed retention process.")
-                        remaining-=len(rows)
-                        result[group+"."+name]={"schema":digest(schema[0]),"rows":sorted(digest(list(row)) for row in rows)}
+                    for group, names in groups:
+                        if group=="reviews":
+                            instance=db.execute("SELECT token FROM audit_checkpoint_instance WHERE id=1").fetchone()[0]
+                        if group=="access" and invoice_audit_chain.verify(db)["status"]=="integrity_failure":
+                            raise ValueError("invoice chain")
+                        for name in names:
+                            schema=db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name=?",(name,)).fetchone()
+                            if not schema or not schema[0]:raise ValueError("missing table")
+                            rows=db.execute(f'SELECT * FROM "{name}" LIMIT ?', (remaining+1,)).fetchall()
+                            if len(rows)>remaining:
+                                raise HTTPException(409,"Audit checkpoint exceeds the fictional size limit; use a reviewed retention process.")
+                            remaining-=len(rows)
+                            result[group+"."+name]={"schema":digest(schema[0]),"rows":sorted(digest(list(row)) for row in rows)}
         except (sqlite3.Error,ValueError,TypeError,IndexError,OverflowError):
             raise HTTPException(409,"Audit evidence is missing, changed internally, or unavailable; do not treat it as verified.") from None
         return instance,result

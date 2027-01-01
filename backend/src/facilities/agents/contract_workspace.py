@@ -4,6 +4,7 @@ from datetime import date
 from .advisor_chat import AGREEMENT_TYPES, SCENARIO, SENSITIVE, TICKET_REFERENCE
 from .worklist import tidy
 from .evidence_resolution import LookupOutcome
+from .contract_read_tools import invoke_contract_tool
 
 from ..db.vendor_directory import VENDOR_DIRECTORY
 
@@ -30,16 +31,13 @@ def request_scope(message, history, refs):
 
 
 def answer_contract(scope, rows, review_for=None, *, today=None):
-    from planned_contracts import list_planned_contracts, read_planned_contract_pdf
     categories, building = scope
     now = (today or date.today()).isoformat()
     name = "Contract Specialist"
     contracts, parts, evidence, links = [], [], [], []
     outcomes = []
     for kind in categories:
-        matches = [r for r in list_planned_contracts() if r["category"] == kind and
-                   r["effective_date"] <= now <= r["expires_on"] and
-                   (not building or r["site"].casefold() == ("Building " + building).casefold())]
+        matches = invoke_contract_tool("retrieve_contract",category=kind,building=building,today=now)
         if len(matches) > 1:
             outcomes.append(LookupOutcome.CLARIFY)
             parts.append("More than one agreement matches. Which site or asset: " +
@@ -52,7 +50,8 @@ def answer_contract(scope, rows, review_for=None, *, today=None):
             continue
         row = matches[0]; ident = row["document_id"]
         try:
-            verified = read_planned_contract_pdf(ident)
+            citation = invoke_contract_tool("cite_clause",document_id=ident,clause_id="PM-01")
+            verified = citation if citation and any(text==row["schedule"] for _,_,text in citation) else None
         except (OSError, ValueError):
             verified = None
         if not verified:
@@ -112,3 +111,58 @@ def contract_inventory(rows):
             "workspace_view":"contract_inventory" if documents else None,
             "contracts":documents,
             "lookup_outcome":LookupOutcome.MATCH if documents else LookupOutcome.MISSING}
+
+_EXACT_DOC=re.compile(r"\b(?:contract|agreement)\s+([A-Z0-9][A-Z0-9-]{2,75})\s+(?:clause\s+)([A-Z]{1,5}-\d+)\b",re.I)
+_EXACT_CLAUSE=re.compile(r"\bclause\s+([A-Z]{1,5}-\d+)\b",re.I)
+_ASSET=re.compile(r"\basset\s+([A-Z0-9][A-Z0-9-]{2,75})\b",re.I)
+_VENDOR_ID=re.compile(r"\bvendor\s+(?:ID\s+)?([A-Z0-9]+-[A-Z0-9-]+)\b",re.I)
+def answer_exact_clause(message, *, today=None):
+    # Keep this path read-only, deterministic, and before any model-based routing.
+    if SENSITIVE.search(message) or SCENARIO.match(message) or TICKET_REFERENCE.search(message):
+        return None
+    match=_EXACT_DOC.search(message); clause=_EXACT_CLAUSE.search(message)
+    kinds=[kind for kind,pattern in AGREEMENT_TYPES.items() if re.search(pattern,message,re.I)]
+    if not clause:
+        # An unknown service/coverage question cannot imply a valid agreement.
+        if (not kinds and _AGREEMENT.search(message) and
+                re.search(r"\b(?:cover|covers|covered|coverage|warranty)\b",message,re.I)):
+            return {"agent":"Contract Specialist","source":"records","model_status":"no_evidence",
+                    "reply":"I could not establish contract coverage for this request. Hold the requested action and ask the contract owner to verify the original agreement. No work was authorized.",
+                    "lookup_outcome":LookupOutcome.MISSING,"evidence":[],"links":[],"contracts":[]}
+        return None
+    if not match and len(kinds)!=1:
+        return None
+    from planned_contracts import list_planned_contracts
+    date_value=(today or date.today()).isoformat()
+    all_rows=list_planned_contracts()
+    current=[r for r in all_rows if r["effective_date"]<=date_value<=r["expires_on"]]
+    def no(text):
+        return {"agent":"Contract Specialist","source":"records","model_status":"no_evidence","reply":text+" Ask the contract owner to verify before any approval. No work was authorized.","lookup_outcome":LookupOutcome.MISSING,"evidence":[],"links":[],"contracts":[]}
+    if match:
+        ident,code=match.group(1).upper(),match.group(2).upper()
+        candidates=[r for r in current if r["document_id"]==ident]
+        if not candidates:
+            return no("I could not verify this agreement as current; it may be expired or superseded.")
+    else:
+        code=clause.group(1).upper()
+        candidates=[r for r in current if r["category"]==kinds[0]]
+    site=_SITE.search(message);asset=_ASSET.search(message);vendor=_VENDOR_ID.search(message)
+    if site:candidates=[r for r in candidates if r["site"].casefold()==("Building "+site.group(1)).casefold()]
+    if asset:candidates=[r for r in candidates if r["asset_id"].casefold()==asset.group(1).casefold()]
+    if vendor:candidates=[r for r in candidates if r["vendor_id"].casefold()==vendor.group(1).casefold()]
+    if len(candidates)!=1:
+        return no("A single current agreement could not be established for the requested site, vendor and asset.")
+    row=candidates[0]
+    # Overlapping versions are ambiguous, even if the request names one document.
+    competing=[r for r in current if r["family"]==row["family"] and r["document_id"]!=row["document_id"]]
+    if competing:
+        return no("Competing current versions require contract-owner review.")
+    try:
+        matches=invoke_contract_tool("cite_clause",document_id=row["document_id"],clause_id=code)
+    except (OSError,ValueError):
+        matches=[]
+    if not matches or len(matches)!=1:
+        return no("I could not verify the exact clause in the original agreement.")
+    page,clause_id,body=matches[0]
+    citation=f"{row['document_id']} / clause {clause_id} / p. {page}"
+    return {"agent":"Contract Specialist","source":"records","model_status":None,"reply":f"{citation}: {body} No work was authorized.","lookup_outcome":LookupOutcome.MATCH,"evidence":[{"specialist":"Contract Specialist","label":citation,"value":body}],"links":[{"label":"Open original agreement","path":f"/portal/contract-source/{row['document_id']}#page={page}"}],"contracts":[]}

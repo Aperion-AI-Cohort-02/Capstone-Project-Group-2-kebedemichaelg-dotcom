@@ -5,6 +5,7 @@ from pathlib import Path
 import os
 import re
 import sqlite3
+from backend.src.facilities.db.classroom_sqlite import connect_sqlite
 
 from ..agents.evidence_resolution import LookupOutcome
 
@@ -141,7 +142,7 @@ def _money(cents):
 
 
 def _read(path):
-    return closing(sqlite3.connect(Path(path).resolve().as_uri()+"?mode=ro", uri=True))
+    return closing(connect_sqlite(Path(path).resolve().as_uri()+"?mode=ro", uri=True))
 
 
 def answer_spending(question, *, period_text=None, ticket_categories, today=None):

@@ -2,9 +2,10 @@
 No calendar booking, live messages, or claim of inspection completion from a timer.
 """
 from contextlib import closing, contextmanager
-from datetime import date, timedelta
+from datetime import date, datetime, timezone, timedelta
 from hashlib import sha256
 import sqlite3
+from backend.src.facilities.db.classroom_sqlite import connect_sqlite
 from fastapi import HTTPException
 from .offline_vendor_intake import OfflineVendorIntake, _digest, _text, _now
 
@@ -21,6 +22,9 @@ class OfflineSchedule:
                 status TEXT NOT NULL, revision INTEGER NOT NULL,
                 appointment TEXT, proposer TEXT, evidence TEXT,
                 UNIQUE(family,site,asset,due))""")
+            present={r[1] for r in db.execute("PRAGMA table_info(vi_schedule_jobs)")}
+            for col in ("due_at","registered_clock_at","completed_clock_at"):
+                if col not in present:db.execute(f"ALTER TABLE vi_schedule_jobs ADD COLUMN {col} TEXT")
             db.execute("""CREATE TABLE IF NOT EXISTS vi_schedule_events(
                 job_id TEXT NOT NULL REFERENCES vi_schedule_jobs(id), revision INTEGER NOT NULL,
                 action TEXT NOT NULL, actor TEXT NOT NULL, reason TEXT NOT NULL,
@@ -33,7 +37,7 @@ class OfflineSchedule:
 
     @contextmanager
     def tx(self):
-        with closing(sqlite3.connect(self.path, timeout=10)) as db:
+        with closing(connect_sqlite(self.path, timeout=10)) as db:
             db.row_factory=sqlite3.Row
             db.execute("PRAGMA foreign_keys=ON")
             db.execute("BEGIN IMMEDIATE")
@@ -91,7 +95,17 @@ class OfflineSchedule:
         db.execute("UPDATE vi_schedule_reminders SET status='held_stale' WHERE job_id=? AND status='prepared'",
                    (row["id"],))
 
-    def register(self,actor,*,document_id,document_sha,due,today,notice_days,confirmed,reason):
+    @staticmethod
+    def _exact_clock(value,day):
+        try:
+            parsed=datetime.fromisoformat(value.replace("Z","+00:00"))
+            if parsed.tzinfo is None or parsed.utcoffset() is None or parsed.astimezone(timezone.utc).date()!=day:
+                raise ValueError
+            return parsed.astimezone(timezone.utc).isoformat()
+        except (AttributeError,TypeError,ValueError):
+            raise HTTPException(422,"Supply a timezone-aware fictional clock matching the reviewed UTC date.") from None
+
+    def register(self,actor,*,document_id,document_sha,due,today,notice_days,confirmed,reason,due_at=None,clock_at=None):
         reason=_text(reason,minlen=3,maxlen=500)
         if confirmed is not True or type(notice_days) is not int or not 1<=notice_days<=90:
             raise HTTPException(422,"Confirm the exact fictional due date and reminder window.")
@@ -106,24 +120,34 @@ class OfflineSchedule:
                 raise HTTPException(409,"The contract version or covered due date does not match.")
             if today < due-timedelta(days=notice_days):
                 raise HTTPException(409,"The reminder window has not opened.")
+            if (due_at is None)!=(clock_at is None):
+                raise HTTPException(422,"Supply exact due and clock timestamps together.")
+            if due_at is not None:
+                supplied=due_at
+                due_at=self._exact_clock(due_at,due);clock_at=self._exact_clock(clock_at,today)
+                if supplied not in src["schedule"]:
+                    raise HTTPException(409,"The exact scheduled timestamp must be present in the verified contract clause.")
             key="PM-"+_digest([src["family"],src["site"],src["asset_id"],due.isoformat()])[:32]
             prior=db.execute("SELECT * FROM vi_schedule_jobs WHERE id=?",(key,)).fetchone()
             if prior:
-                if (prior["document_sha"],prior["notice_days"])!=(document_sha,notice_days):
+                if (prior["document_sha"],prior["notice_days"],prior["due_at"])!=(document_sha,notice_days,due_at):
                     raise HTTPException(409,"An occurrence is already recorded; review it rather than duplicating it.")
                 return dict(prior)|{"already_exists":True}
-            db.execute("INSERT INTO vi_schedule_jobs VALUES(?,?,?,?,?,?,?,?,'pending',1,NULL,NULL,NULL)",
-                       (key,src["family"],document_id,document_sha,src["site"],src["asset_id"],due.isoformat(),notice_days))
+            db.execute("""INSERT INTO vi_schedule_jobs(id,family,document_id,document_sha,site,asset,due,notice_days,status,revision,appointment,proposer,evidence,due_at,registered_clock_at)
+                          VALUES(?,?,?,?,?,?,?,?,'pending',1,NULL,NULL,NULL,?,?)""",
+                       (key,src["family"],document_id,document_sha,src["site"],src["asset_id"],due.isoformat(),notice_days,due_at,clock_at))
             row=self._load(db,key)
             self._event(db,row,"registered",actor,reason)
             return row|{"already_exists":False}
 
-    def update(self,actor,job_id,*,revision,action,today,appointment,evidence,confirmed,reason):
+    def update(self,actor,job_id,*,revision,action,today,appointment,evidence,confirmed,reason,clock_at=None):
         reason=_text(reason,minlen=3,maxlen=500)
         if confirmed is not True:raise HTTPException(422,"Explicit review required.")
         with self.tx() as db:
             self._staff(db,actor,"recommend" if action=="propose" else "approve")
             old=self._load(db,job_id)
+            if old["due_at"] is not None:
+                clock_at=self._exact_clock(clock_at,today)
             if old["revision"]!=revision or old["status"] in ("completed","canceled"):
                 raise HTTPException(409,"This occurrence changed or is already closed.")
             if not self._current(old) and action!="cancel":
@@ -145,6 +169,8 @@ class OfflineSchedule:
             elif action=="complete":
                 if old["status"]!="confirmed" or today<date.fromisoformat(old["appointment"]):
                     raise HTTPException(409,"The confirmed visit has not taken place.")
+                if old["due_at"] is not None and datetime.fromisoformat(clock_at)<datetime.fromisoformat(old["due_at"]):
+                    raise HTTPException(409,"The exact contract due timestamp has not arrived.")
                 evidence=_text(evidence,minlen=3,maxlen=150)
                 status,proposer,at="completed",old["proposer"],old["appointment"]
             elif action=="cancel":
@@ -152,18 +178,19 @@ class OfflineSchedule:
                 evidence=None
             else:raise HTTPException(422,"Unsupported decision.")
             self._hold(db,old)
-            db.execute("UPDATE vi_schedule_jobs SET status=?,revision=revision+1,appointment=?,proposer=?,evidence=? WHERE id=?",
-                       (status,at,proposer,evidence,job_id))
+            db.execute("UPDATE vi_schedule_jobs SET status=?,revision=revision+1,appointment=?,proposer=?,evidence=?,completed_clock_at=? WHERE id=?",
+                       (status,at,proposer,evidence,clock_at if action=="complete" else None,job_id))
             new=self._load(db,job_id)
             self._event(db,new,action,actor,reason,at,evidence)
             return new
 
-    def prepare(self,actor,job_id,*,revision,today,confirmed,reason):
+    def prepare(self,actor,job_id,*,revision,today,confirmed,reason,clock_at=None):
         reason=_text(reason,minlen=3,maxlen=500)
         if confirmed is not True:raise HTTPException(422,"Confirm internal reminder review.")
         with self.tx() as db:
             self._staff(db,actor,"approve")
             row=self._load(db,job_id)
+            if row["due_at"] is not None:self._exact_clock(clock_at,today)
             if row["revision"]!=revision or row["status"] not in ("pending","proposed") or not self._window(row,today):
                 raise HTTPException(409,"Reminder is stale or not due; no new reminder prepared.")
             if not self._current(row):

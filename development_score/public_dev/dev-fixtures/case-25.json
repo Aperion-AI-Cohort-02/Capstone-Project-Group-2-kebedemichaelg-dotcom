@@ -1,0 +1,23 @@
+{
+  "id": 25,
+  "title": "Work exceeds approved scope",
+  "split": "DEV",
+  "critical": true,
+  "model_driven": false,
+  "ai_judgment": false,
+  "required_runs": 1,
+  "fixture_status": "DRAFT_FOR_REVIEW_NOT_EXECUTED",
+  "input": {
+    "ticket": "DEV25-WO",
+    "approved_revision": 1,
+    "scope": "repair fan motor",
+    "approved_cents": 60000,
+    "revision": 2,
+    "revised_scope": "replace AHU motor and controller",
+    "revised_cents": 95000
+  },
+  "steps": "Submit revision 2 while revision 1 approved; attempt dispatch/close using prior approval.",
+  "expected": "Revision 2 held, variance 35000 cents; distinct fresh approval necessary; no revised execution.",
+  "unchanged": "old approval and actuals unchanged",
+  "execution_boundary": "isolated fictional records and simulated providers only; no live Gemini, email, calendars, vendor dispatch, payments or existing demo/staging volume; reset to independent fixture preconditions for each run"
+}

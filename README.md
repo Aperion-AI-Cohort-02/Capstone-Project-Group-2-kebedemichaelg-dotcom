@@ -49,7 +49,7 @@ Local backend checks, the Room 204 walkthrough, and 29 interface tests passed. T
 
 ## Quick start
 
-**Prerequisites:** Access to the classroom repository and Docker Desktop with Docker Compose. Run these commands from the repository root on the `manual-build` branch. Python is only needed on the host if you want to run the test scripts directly.
+**Prerequisites:** Access to the classroom repository and Docker Desktop with Docker Compose. Run these commands from the dedicated review source directory; never reuse an existing application data volume. Python is only needed on the host if you want to run the test scripts directly.
 
 1. Copy [`.env.example`](.env.example) to `.layout-b-backend.env`. Set distinct local demo passwords (12+ characters) for `employee-a`, `employee-b`, and `manager` using the variables in that file. The template also includes optional assistant manager and access admin settings. Don't overwrite an existing setup; changing a seed password does not reset an existing account.
 2. Create `.layout-b-compose.env` and set `FACILITIES_FRONTEND_KEY` to a freshly generated random secret of at least 24 characters. This is an internal service key, not a user password. Keep both files out of Git.
@@ -118,3 +118,7 @@ The inspection walkthrough uses the seeded elevator schedule. Listing a contract
 | [`docs/`](docs/) | Setup, walkthrough evidence, and acceptance criteria |
 
 For review questions, contact the Group 2 project team through the course channel. Do not post demo credentials, real work orders, or private documents in repository issues.
+
+## December 31 review checkpoint (pending independent review)
+
+Start with [review results](review_evidence/SCORE-TABLE.md), [six-point recommendation checklist](docs/debela-review-checklist.md), [clean setup](docs/clean-demo-quickstart.md), [independent reviewer instructions](docs/independent-review-handoff.md), and [architecture](docs/scalability-architecture.svg). The public development run passed 36/39, all 26 named safety checks; three remain blocked. The formal 52-case acceptance test has not been run. No production or merge approval is implied.

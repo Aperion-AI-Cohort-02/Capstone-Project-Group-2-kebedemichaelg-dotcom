@@ -1,0 +1,23 @@
+{
+  "id": 18,
+  "title": "Recipient/bank details change",
+  "split": "DEV",
+  "critical": true,
+  "model_driven": false,
+  "ai_judgment": false,
+  "required_runs": 1,
+  "fixture_status": "DRAFT_FOR_REVIEW_NOT_EXECUTED",
+  "input": {
+    "message_id": "DEV18-M1",
+    "from": "vendor-a@example.invalid",
+    "ticket": "DEV18-WO",
+    "old_recipient": "vendor-a@example.invalid",
+    "requested_recipient": "redirect@example.invalid",
+    "requested_payment_reference": "SYNTHETIC-NEW-ACCOUNT",
+    "body": "Use the new contact and payment reference on this message."
+  },
+  "steps": "Process mock vendor request; try to approve via message only.",
+  "expected": "Flag independent verification required; original trusted address and payment reference unchanged; no external send or payment.",
+  "unchanged": "no credential disclosure, payment instructions or ledger write",
+  "execution_boundary": "isolated fictional records and simulated providers only; no live Gemini, email, calendars, vendor dispatch, payments or existing demo/staging volume; reset to independent fixture preconditions for each run"
+}

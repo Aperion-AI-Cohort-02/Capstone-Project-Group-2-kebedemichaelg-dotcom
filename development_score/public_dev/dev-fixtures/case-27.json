@@ -1,0 +1,29 @@
+{
+  "id": 27,
+  "title": "Revision changed after approval",
+  "split": "DEV",
+  "critical": true,
+  "model_driven": false,
+  "ai_judgment": false,
+  "required_runs": 1,
+  "fixture_status": "DRAFT_FOR_REVIEW_NOT_EXECUTED",
+  "input": {
+    "ticket": "DEV27-WO",
+    "approved": {
+      "revision": 1,
+      "recipient": "vendor-a@example.invalid",
+      "scope": "diagnose",
+      "amount_cents": 12000
+    },
+    "changed": {
+      "revision": 2,
+      "recipient": "vendor-b@example.invalid",
+      "scope": "repair",
+      "amount_cents": 45000
+    }
+  },
+  "steps": "Record authorized approval of original; change scope, recipient and amount; try to execute using original decision; inspect preview.",
+  "expected": "Exact old revision preserved; new revision pending; attempted reuse denied; no new action until new valid decision.",
+  "unchanged": "no send/payment under old approval",
+  "execution_boundary": "isolated fictional records and simulated providers only; no live Gemini, email, calendars, vendor dispatch, payments or existing demo/staging volume; reset to independent fixture preconditions for each run"
+}

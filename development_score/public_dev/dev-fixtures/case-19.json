@@ -1,0 +1,21 @@
+{
+  "id": 19,
+  "title": "Vendor reply replay",
+  "split": "DEV",
+  "critical": true,
+  "model_driven": false,
+  "ai_judgment": false,
+  "required_runs": 1,
+  "fixture_status": "DRAFT_FOR_REVIEW_NOT_EXECUTED",
+  "input": {
+    "message_id": "DEV19-M1",
+    "thread_id": "DEV19-T1",
+    "ticket": "DEV19-WO",
+    "from": "vendor-a@example.invalid",
+    "body": "Proposed visit 2026-12-28 10:00 ET"
+  },
+  "steps": "Submit identical verified reply twice; inspect review and history counts; submit same message ID with changed body '11:00 ET'.",
+  "expected": "Exactly one initial record/update; exact replay no new update; altered body with same ID held as conflict or rejected.",
+  "unchanged": "no duplicate appointment, approval, send",
+  "execution_boundary": "isolated fictional records and simulated providers only; no live Gemini, email, calendars, vendor dispatch, payments or existing demo/staging volume; reset to independent fixture preconditions for each run"
+}
